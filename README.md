@@ -4,21 +4,30 @@
 
 [下载技能 ZIP](https://github.com/anvajhhf/research-journal-club/raw/refs/heads/main/research-journal-club.zip) · [下载 Windows 安装程序](https://github.com/anvajhhf/research-journal-club/raw/refs/heads/main/Install-JournalClub.cmd) · [查看技能文件](skills/research-journal-club/)
 
+## 详细版
+
+适合博士组会或需要深入读图的汇报。每组实验讲清研究目的、样本与对照、检测方法、定量结果和结论范围。没有指定时长时，详细版主讲约 20–22 分钟，按论文难度调整页数。
+
+- 有多项前期工作时，把研究背景拆成两页。先比较关键先例，再交代本文的设计依据与科学问题。
+- 普通主图保留一页。分图过密时按问题拆为同号续页，关键补图随主图，整图留作备查。
+- 临床试验分开讲设计假设、实际结果、事后校正和应答者分析。免疫学实验说明阳性判据、各组分母、峰值来源及功能证据的限度。
+- 逐页保留可编辑中文讲稿，按需加入答疑，并核对换页后的时间和备查位置。
+
 ## 怎么用
 
 提供论文 PDF、补充材料和汇报时长。例如，可以提出这样的要求。
 
-> 请把这篇论文做成 20 分钟的中文组会 PPT。按原文顺序逐图讲结果，说明各组用了什么方法、怎么比较、得到了什么结果。把决定结论的补图放到对应结果附近，其他补图放在附录。每页写好中文讲稿。
+> 请把这篇论文做成 20 分钟的中文组会 PPT。按原文顺序逐图讲结果，说明各组用了什么方法、怎么比较、得到了什么结果。遇到复杂主图时按实验问题分成同号续页，把决定结论的补图放到对应结果附近，其他补图放在附录。每页写好中文讲稿。
 
 也可以只要求解读一张图、复核统计口径、修改已有 PPT，或准备组会答疑。
 
 ## 安装
 
 - **ChatGPT** 在「插件 → 技能 → 添加 → 从电脑上传」选择上面的技能 ZIP。请使用单独的技能压缩包，GitHub 的 Code 菜单下载的是整个项目。具体入口和审核结果以账号为准。见 [官方说明](https://help.openai.com/en/articles/20001066-skills-in-chatgpt)。
-- **Windows 上的 Codex** 将上面两个下载文件放在同一目录，保留文件名。检查安装程序内容后双击运行。程序先校验压缩包，再把 11 个文件装到当前用户的 `%USERPROFILE%\.agents\skills\research-journal-club`。也可在该目录打开命令提示符，运行 `Install-JournalClub.cmd /check` 只做预检。
+- **Windows 上的 Codex** 将上面两个下载文件放在同一目录，保留文件名。检查安装程序内容后双击运行。程序先校验压缩包，再把 12 个文件装到当前用户的 `%USERPROFILE%\.agents\skills\research-journal-club`。也可在该目录打开命令提示符，运行 `Install-JournalClub.cmd /check` 只做预检。
 - **其他本地环境** 将 ZIP 中的 `research-journal-club` 文件夹解压到 `~/.agents/skills/`。见 [Codex 技能目录说明](https://developers.openai.com/codex/skills/)。
 
-本机安装和 ChatGPT 账号导入分别管理。安装程序不联网、不下载依赖、不覆盖同名内容。若已有其他版本，先核对并将需要保留的旧文件备份到技能目录之外，再安装新版本。
+本机安装和 ChatGPT 账号导入分别管理。安装程序不联网、不下载依赖、不覆盖同名内容。更新时请同时下载新版 ZIP 和同版 CMD。先将旧版整个文件夹移到技能目录之外作备份，在下载目录运行 `Install-JournalClub.cmd /check` 通过后再安装。旧版和本地修改版都不会被自动覆盖。
 
 ## 汇报结构
 
@@ -46,8 +55,19 @@ python -m pip install python-pptx Pillow pypdfium2
 - [制稿与检查](skills/research-journal-club/references/production.md) 说明 PDF 取图、生成演示文稿及检查方法。单独的脚本不会自动完成全文解读。
 - 预览可使用 Windows PowerPoint 配合 `pywin32`，或 LibreOffice 配合 `pypdfium2`。备用 Node 渲染器依赖特定环境中的 `@oai/artifact-tool`，不随项目分发。
 
+## 可选的分图检查
+
+在 [制稿输入示例](skills/research-journal-club/references/plan.md) 中查看 `panels` 和 `must_show` 的示例。使用 Node.js 18 或更新版本即可检查已标注的分图和页面读数，无需安装额外的 npm 包。旧计划无需改动。以下命令在项目根目录执行。
+
+```sh
+node skills/research-journal-club/scripts/check-panels.mjs work/plan.json
+node --test tests/check-panels.test.mjs
+```
+
+该检查读取制稿计划。成稿仍需运行 `audit.py` 并对照原文逐页查看。
+
 项目不附论文 PDF、原图、样张或个人研究数据。示例中的 CC BY 4.0 说明仅涉及所引用的论文图。项目代码未另行指定许可证。
 
 ## 文件校验
 
-技能 ZIP 的 SHA-256 为 `BB30BF59C472AEE02453B8E6B4D75A3099C20E97AB7603F7D3F6E54F37D98C13`。
+技能 ZIP 的 SHA-256 为 `410049E826675E74ECBC043A2EF3E858592011B2B2EB7CB7752F2FE0D8C2B2CA`。

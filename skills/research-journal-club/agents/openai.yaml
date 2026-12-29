@@ -1,0 +1,4 @@
+interface:
+  display_name: "科研文献精读与汇报"
+  short_description: "按原文主图精读论文，绘制研究设计，整合关键补图，以四点讨论收尾并附中文讲稿"
+  default_prompt: "用 $research-journal-club 把这篇论文做成中文组会文献汇报。合并题名和作者简介，展开研究背景，用图讲清研究设计，逐图详解实验与结果，最后用四点总结讨论和局限。"

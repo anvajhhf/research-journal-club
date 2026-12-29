@@ -1,0 +1,382 @@
+"""Paper-first layouts. Coordinates are inches on a 13 1/3 x 7 1/2 canvas."""
+from __future__ import annotations
+from functools import lru_cache
+import os
+import re
+from PIL import ImageFont
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.dml.color import RGBColor
+
+FORMATS = {'profiles','rationale','study','literature', 'authors', 'context', 'result', 'support', 'interpretation', 'evidence_table'}
+TOKEN = re.compile(r"P\s*[=<>≤≥]\s*[0-9.]+|(?:[≥≤<>]\s*)?\d+(?:\.\d+)?(?:[–∶/]\d+(?:\.\d+)?)*(?:%|\s*(?:分钟|小时|秒|μm/min|μm|min|mg|ng|mL))(?=$|[^a-zA-Z0-9])|[a-zA-Z0-9α-ωΔÀ-ÿ]+(?:[./:∶·–-][A-Za-zα-ω0-9]+)*[%⁺⁻]?|.")
+PUNCT = '，。；：、）,.?！？」%)”】'
+
+
+@lru_cache(maxsize=80)
+def face(family, pt, bold):
+    names = [family]
+    if family == 'Microsoft YaHei':
+        names.insert(0, os.path.join(os.environ.get('WINDIR', 'C:/Windows'), 'Fonts',
+                                    'msyhbd.ttc' if bold else 'msyh.ttc'))
+    for path in names:
+        try:
+            return ImageFont.truetype(path, round(pt*4))
+        except OSError:
+            continue
+    return None
+
+
+def measure(t, value, pt, bold=False):
+    f = face(t.font, pt, bold)
+    if f:
+        return f.getlength(value)/4
+    # Fall back to conservative CJK em widths without downloading fonts.
+    return sum(1 if ord(c)>255 else .36 if c in ' ,.:il' else .72 for c in value)*pt
+
+
+def lines(t, value, width, pt, bold=False):
+    out = []
+    limit = width*72
+    def length(s):
+        return measure(t,s,pt,bold)
+    for line in value.split('\n'):
+        start = len(out)
+        row = ''
+        for token in TOKEN.findall(line):
+            if row and length(row+token) > limit*.966:
+                if token in PUNCT and length(row+token) <= limit:
+                    row += token
+                    continue
+                tail = ''
+                if row[-1] in '（“(【' or token in PUNCT:
+                    cut = len(row)-1
+                    while cut > 0 and row[cut].isascii() and row[cut].isalnum() and row[cut-1].isascii() and row[cut-1].isalnum():
+                        cut -= 1
+                    if cut:
+                        tail, row = row[cut:],row[:cut]
+                out.append(row.strip())
+                row = tail
+            row += token if row else token.lstrip()
+        out.append(row.strip())
+        # Avoid a final line consisting of one ideograph and punctuation.
+        if len(out)-start>1 and len(out[-1])<=3 and len(out[-2])>=10:
+            prior = out[-2]
+            for cut in range(len(prior)-5,len(prior)-1):
+                if all('\u4e00'<=c<='\u9fff' for c in prior[cut-1:cut+1]):
+                    tail=prior[cut:]+out[-1]
+                    if length(tail)<limit*.966:
+                        out[-2],out[-1]=prior[:cut],tail
+                        break
+    return out
+
+
+def divider(t, x, y, w, h):
+    sh = t.slide.shapes.add_shape(MSO_SHAPE.RECTANGLE,*t.rect(x,y,w,h))
+    sh.name = 'jc.rule.' + str(sh.shape_id)
+    sh.fill.solid()
+    sh.fill.fore_color.rgb = RGBColor.from_string('C9DADD')
+    sh.line.fill.background()
+    sh.shadow.inherit=False
+    for effect in sh._element.xpath('./p:style/a:effectRef'):
+        effect.set('idx','0')
+
+
+def header(t, spec):
+    label = spec.get('section','')
+    x = (.34 + measure(t,label,21,True)/72 + .42) if label else .34
+    if label:
+        x = max(x,2.05)
+        t.text('section',label,.34,.11,x-.47,.62,21,t.teal,True,center=True)
+    for pt in (24,23,22,21,20):
+        if len(lines(t,spec['title'],12.99-x,pt,True))==1:
+            t.text('title',spec['title'],x,.09,12.99-x,.66,pt,bold=True,center=True)
+            return
+    raise ValueError(f'Page {t.no}: keep the translated heading on one line or use a wider heading area')
+
+
+def annotations(t, page):
+    for i, item in enumerate(page.get('labels',[])):
+        t.text(f'label{i}',item['text'],*item['box'],item.get('pt',13),
+               item.get('color',t.ink),item.get('bold',False),item.get('align','left'),
+               item.get('center',True))
+
+
+def figures(t, images, area):
+    x,y,w,h=area
+    if not images:
+        raise ValueError(f'Page {t.no} needs an original figure')
+    boxed = [isinstance(img,dict) and bool(img.get('box')) for img in images]
+    if any(boxed) and not all(boxed):
+        raise ValueError('Set box on every panel or none')
+    boxes=[]
+    for i,img in enumerate(images):
+        if boxed[i]:
+            a,b,c,d=img['box']
+        elif len(images)==1:
+            a,b,c,d=area
+        else:
+            gap=.16
+            c=(w-gap*(len(images)-1))/len(images)
+            a,b,d=x+i*(c+gap),y,h
+        if min(c,d)<=0 or a<x-.01 or b<y-.01 or a+c>x+w+.01 or b+d>y+h+.01:
+            raise ValueError(f'Page {t.no}: panel {i+1} exceeds allotted figure area {area}')
+        for l,r,u,v in boxes:
+            if min(a+c,r)-max(a,l)>.01 and min(b+d,v)-max(b,u)>.01:
+                raise ValueError(f'Page {t.no}: intersecting panel boxes')
+        boxes.append((a,a+c,b,b+d))
+        t.picture(img,a,b,c,d)
+
+
+def groups(t, spec, x,y,w,h, *, compact):
+    entries = spec['points']
+    if not 1<=len(entries)<=5 or any(not isinstance(p,list) or len(p)!=2 or
+        any(not isinstance(v,str) or not v.strip() for v in p) for p in entries):
+        raise ValueError('Use one to five nonempty [heading, body] pairs')
+    n = len(entries)
+    key_pt = spec.get('key_pt',12.5 if compact else 16)
+    key_h = key_pt*1.35/72+.025
+    pad = .035 if compact else .10
+    min_gap = .09 if compact else .18
+    for preferred in ([spec['body_pt']] if 'body_pt' in spec else ([10.5,10.25,10] if compact else [14.5,14,13.5])):
+        if not (10 if compact else 10.5)<=preferred<=21 or not 12<=key_pt<=22:
+            raise ValueError('Choose readable type, or move a secondary control to a continuation')
+        heights=[len(lines(t,txt,w,preferred))*preferred*1.34/72+.025 for _,txt in entries]
+        free=h-sum(heights)-n*(key_h+pad)
+        if free >= min_gap*(n-1):
+            break
+    else:
+        raise ValueError(f'Page {t.no}: shorten explanations, or split at a panel group')
+    if any(len(lines(t,title,w,key_pt,True))>1 for title,_ in entries):
+        raise ValueError(f'Page {t.no}: shorten a panel heading')
+    gap=min(free/max(1,n-1), .56 if compact else .74)
+    y += max(0,free-gap*(n-1))*.37
+    for j,((title,txt),height) in enumerate(zip(entries,heights)):
+        t.text(f'key{j}',title,x,y,w,key_h,key_pt,t.teal,True,center=True)
+        t.text(f'body{j}',txt,x,y+key_h+pad,w,height,preferred)
+        y+=height+key_h+pad+gap
+
+
+def present_results(t,p):
+    width=p.get('right_width',3.42)
+    if not 3.33<=width<=4.02:
+        raise ValueError('Use 3.33–4.02 inches for the right column')
+    num=p.get('figure')
+    if p['layout']=='result' and (not isinstance(num,int) or isinstance(num,bool) or num<1 or
+        p.get('section') not in (f'Result {num}',f'Result {num}（续）')):
+        raise ValueError('Set figure to a positive integer matching section "Result N" or "Result N（续）"')
+    x=13.02-width
+    figures(t,p.get('images'),(.24,.82,x-.59,6.13))
+    divider(t,x-.20,.94,.012,5.88)
+    groups(t,p,x,.955,width,5.86,compact=True)
+
+
+def cover(t,p):
+    t.text('section',p.get('section','文献汇报'),.48,.31,6.25,.44,15,t.teal,True,center=True)
+    t.text('journal',p.get('journal',''),6.95,.31,5.9,.44,13,t.grey,align='right',center=True)
+    pt=p.get('pt',29)
+    t.text('title',p['title'],.46,.87,12.45,1.59,pt,bold=True,center=True)
+    t.text('subtitle',p['subtitle'],.49,2.49,12.36,.71,p.get('subtitle_pt',20.5),t.teal,True,center=True)
+    t.text('authors',p['authors'],.50,3.27,12.32,.99,15.3,center=True)
+    if p.get('images'):
+        figures(t,p['images'],(.46,4.48,5.8,2.35))
+        t.text('topic',p.get('topic',''),6.65,4.62,6.19,.66,17,bold=True,center=True)
+        t.text('caption',p.get('caption',''),6.65,5.39,6.19,1.31,14,t.grey,center=True)
+    elif p.get('topic'):
+        t.text('topic',p['topic'],.50,4.50,12.29,1.75,19,t.teal,True,center=True)
+
+
+def frontmatter(t,p):
+    data=p['columns']
+    if len(data)!=2 or any(len(c)!=3 for c in data):
+        raise ValueError('Set two [name, role, affiliation] or [heading, subheading, text] columns')
+    for j,(a,b,c) in enumerate(data):
+        x=.47+j*6.48
+        t.text('name'+str(j),a,x,1.03,5.98,.54,19,bold=True,center=True)
+        t.text('role'+str(j),b,x,1.68,5.98,.42,14.5,t.teal,True,center=True)
+        t.text('detail'+str(j),c,x,2.28,5.98,1.22,14)
+    divider(t,6.63,1.1,.011,2.26)
+    t.text('topic',p['topic'],.47,3.70,12.25,.52,16.4,t.teal,True,center=True)
+    rows=p['rows']
+    if not 1<=len(rows)<=4:
+        raise ValueError('Use one to four rows')
+    dy=2.54/len(rows)
+    left=p.get('key_width',3.74)
+    for j,(k,v) in enumerate(rows):
+        y=4.34+j*dy
+        t.text('rowkey'+str(j),k,.47,y,left-.14,dy-.06,14,bold=True,center=True)
+        t.text('rowtext'+str(j),v,.47+left,y,12.25-left,dy-.06,14,center=True)
+        if j<len(rows)-1:
+            divider(t,.47,y+dy-.026,12.25,.006)
+
+
+def profiles(t, p):
+    """Use two or three concise portraits under the bibliographic information."""
+    if p.get("images") or p.get("rows") or p.get("labels"):
+        raise ValueError("The combined title and author page is text only")
+    bio = p["profiles"]
+    if len(bio) not in (1, 2, 3):
+        raise ValueError("Summarize one to three author profiles; combine joint groups as needed")
+    t.text('section',p.get('section','文献汇报'),.5,.24,5.45,.42,14,t.teal,True,center=True)
+    t.text('journal',p['journal'],6.08,.24,6.74,.42,14,t.grey,align='right',center=True)
+    t.text('title',p['title'],.49,.89,12.38,1.40,p.get('pt',28),bold=True,center=True)
+    t.text('subtitle',p['subtitle'],.51,2.40,12.34,.64,p.get('subtitle_pt',19.5),t.teal,True,center=True)
+    t.text('authors',p['authors'],.51,3.17,12.30,.89,15.5,center=True)
+    divider(t,.52,4.37,12.23,.009)
+    step=12.67/len(bio)
+    for i, (who, role, content) in enumerate(bio):
+        x=.52+step*i
+        t.text('name'+str(i),who,x,4.72,step-.46,.46,18.5,bold=True,center=True)
+        t.text('role'+str(i),role,x,5.25,step-.45,.40,13.5,t.teal,True,center=True)
+        t.text('detail'+str(i),content,x,5.84,step-.43,1.08,13.5)
+    if len(bio)==2:
+        divider(t,6.58,4.79,.01,1.96)
+
+
+def rationale(t,p):
+    """A research question follows two to four rows of prior evidence."""
+    pts=p["points"]
+    if not 2<=len(pts)<=4:
+        raise ValueError('Use 2 to 4 contextual paragraphs')
+    dy=4.54/len(pts)
+    for i,(topic,txt) in enumerate(pts):
+        y=1.00+dy*i
+        t.text('key'+str(i),topic,.43,y,2.88,dy-.16,16.6,t.teal,True,center=True)
+        t.text('body'+str(i),txt,3.52,y,9.31,dy-.16,p.get('body_pt',15.4),center=True)
+        if i<len(pts)-1:
+            divider(t,.43,y+dy-.075,12.4,.007)
+    divider(t,.45,5.69,.056,.94)
+    t.text('topic',p['topic'],.70,5.66,2.54,1.00,17,t.teal,True,center=True)
+    t.text('question',p['question'],3.52,5.61,9.32,1.16,17.5,bold=True,center=True)
+
+
+def symbol(t, index, kind, box, color, edge=None):
+    sh=t.slide.shapes.add_shape({'dot':MSO_SHAPE.OVAL,'line':MSO_SHAPE.RECTANGLE,
+            'arrow':MSO_SHAPE.RIGHT_ARROW, 'lozenge':MSO_SHAPE.DIAMOND, 'cap':MSO_SHAPE.ROUNDED_RECTANGLE}[kind],
+            *t.rect(*box))
+    sh.name='jc.vector.'+str(index)
+    sh.fill.solid()
+    sh.fill.fore_color.rgb=RGBColor.from_string(color)
+    if edge:
+        sh.line.color.rgb=RGBColor.from_string(edge)
+        sh.line.width=round(.95*12700*t.scale)
+    else:
+        sh.line.fill.background()
+    sh.shadow.inherit=False
+    for effect in sh._element.xpath('./p:style/a:effectRef'):
+        effect.set('idx','0')
+    return sh
+
+
+def study(t,p):
+    """Compose a native step diagram or scale an original design diagram."""
+    if p.get('images'):
+        figures(t,p['images'],(.34,.96,12.6,5.82))
+        return
+    steps=p['steps']
+    n=len(steps)
+    if n not in (3,4):
+        raise ValueError('Use 3 or 4 steps for a diagram or supply the original design figure')
+    t.text('topic',p['topic'],.43,.89,12.46,.50,15,t.grey,center=True)
+    stride=12.72/n
+    for i,(ref,topic,body) in enumerate(steps):
+        cx=.30+stride*(i+.5)
+        left=cx-stride/2+.10
+        width=stride-.20
+        if i<n-1:
+            symbol(t,'flow'+str(i),'arrow',(cx+1.36,2.68,stride-2.72,.23),'75AAA6')
+        t.text('stepref'+str(i),ref,left,1.59,width,.41,13,t.teal,True,'center',True)
+        t.text('steptitle'+str(i),topic,left,3.83,width,.54,16.5,bold=True,align='center',center=True)
+        t.text('stepbody'+str(i),body,left+.06,4.55,width-.12,1.55,p.get('body_pt',13.3))
+        if i<n-1:
+            divider(t,cx+stride/2,3.96,.009,1.99)
+    for j,entry in enumerate(p.get('drawing',[])):
+        i,kind,local,color,*edge=entry
+        x,y,w,h=local
+        if not (0<=i<n and 0<w and 0<h and -1.345<=x and x+w<=1.345 and 0<=y and y+h<=1.74):
+            raise ValueError('Keep each native drawing within its step')
+        symbol(t,j,kind,(.30+stride*(i+.5)+x,2.02+y,w,h),color,*edge)
+    if not p.get('drawing'):
+        raise ValueError("Choose original art or draw a schematic tied to this paper")
+    t.text('caption',p['caption'],.54,6.20,12.26,.59,13.4,t.teal,True,'center',True)
+
+
+def render(t):
+    p=t.item
+    mode=p['layout']
+    if not p.get('source'):
+        raise ValueError('Add a short source to the page and a precise reference to the notes')
+    if mode=='profiles':
+        profiles(t,p)
+    elif mode=='literature':
+        cover(t,p)
+    else:
+        header(t,p)
+        if mode=='rationale':
+            rationale(t,p)
+        elif mode=='study':
+            study(t,p)
+        elif mode in ('result','support'):
+            present_results(t,p)
+        elif mode in ('authors','context'):
+            if p.get('images'):
+                raise ValueError('Use an interpretation layout for a diagram')
+            frontmatter(t,p)
+        elif mode=='interpretation':
+            if p.get('images'):
+                w=p.get('left_width',5.02)
+                if not 3.5<=w<=7.8:
+                    raise ValueError('Use 3.5–7.8 inches for the discussion figure column')
+                figures(t,p['images'],(.36,.98,w,5.84))
+                divider(t,w+.57,1.03,.012,5.70)
+                groups(t,p,w+.88,1.02,12.05-w,5.73,compact=False)
+            else:
+                groups(t,p,.50,1.02,12.25,5.73,compact=False)
+        elif mode=='evidence_table':
+            if p.get('images'):
+                raise ValueError('Use support for scanned tables')
+            t.table(p['table'],.94,5.95)
+    annotations(t,p)
+    divider(t,.34,7.005,12.64,.008)
+    t.text('source',p['source'],.34,7.065,12.64,.30,10.25,t.grey,center=True)
+
+
+def check_evidence(plan):
+    """Catch missing sources, dangling assignments and unverified reproductions."""
+    slides = plan['slides']
+    records = plan['evidence']
+    if not isinstance(records,list) or not records:
+        raise ValueError('evidence must be a non-empty list')
+    used=set()
+    for row in records:
+        ref = row.get('ref')
+        if not ref or ref in used or not row.get('source'):
+            raise ValueError(f'Give each evidence entry a unique reference and locator: {ref}')
+        used.add(ref)
+        state=row.get('status')
+        if state not in ('verified','text_only','missing'):
+            raise ValueError(f'Unknown verification status for {ref}')
+        if state!='verified' and not row.get('limitation'):
+            raise ValueError(f'Explain what could not be checked for {ref}')
+        pages=row.get('pages',[])
+        if not pages and not row.get('reason'):
+            raise ValueError(f'Assign {ref} or record why it is omitted')
+        for i in pages:
+            if type(i) is not int or not 1<=i<=len(slides):
+                raise ValueError(f'Nonexistent destination for {ref}')
+            if not re.search(r'(?<![A-Za-z0-9])'+re.escape(ref)+r'(?![A-Za-z0-9])',slides[i-1]['notes']):
+                raise ValueError(f'Page {i} notes must cite {ref}')
+        for f in row.get('files',[]):
+            if state!='verified' or not any(f in [im.get('file') if isinstance(im,dict) else im
+                    for im in slides[i-1].get('images',[])] for i in pages):
+                raise ValueError(f'Unverified or misplaced panel {f}')
+    for i,p in enumerate(slides,1):
+        if p.get('layout') not in ('result','support'):
+            continue
+        confirmed=[r for r in records if i in r.get('pages',[]) and r['status']=='verified']
+        if not confirmed:
+            raise ValueError(f'Page {i} needs a verified source in the evidence list')
+        linked={f for r in confirmed for f in r.get('files',[])}
+        for im in p.get('images',[]):
+            f=im['file'] if isinstance(im,dict) else im
+            if f not in linked:
+                raise ValueError(f'Page {i}: explicitly assign the source of {f} in evidence.files')

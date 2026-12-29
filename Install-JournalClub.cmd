@@ -4,20 +4,20 @@ set "RJC_HOME=%~dp0"
 set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules"
 set "RJC_CHECK=0"
 if /I "%~1"=="/check" set "RJC_CHECK=1"
-echo Research Journal Club  /  Windows  /  v3
+echo Research Journal Club  /  Windows  /  v4
 echo This local installer never overwrites an existing skill.
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command ^
   "$ErrorActionPreference='Stop'; try {" ^
   "$n='research-journal-club'; $zip=Join-Path $env:RJC_HOME ($n+'.zip');" ^
   "$root=Join-Path $HOME '.agents\skills'; $dst=Join-Path $root $n;" ^
   "$files='agents/openai.yaml references/plan.md references/production.md references/reading.md scripts/audit.py scripts/check-panels.mjs scripts/deck.py scripts/journal.py scripts/paper.py scripts/preview.py scripts/render.mjs SKILL.md'.Split(' ');" ^
-  "$expected='4131448C2DD5EC53EA4EF25177408242287199BC5123381E4327C21903B03114';" ^
+  "$expected='6FC29BC61EDC9FADA9EE00B2074CBD050DF37AE9F57EDE19382F9F508089991C';" ^
   "function Get-RjcHash([string]$p){$hash=[Security.Cryptography.SHA256]::Create(); try{return [BitConverter]::ToString($hash.ComputeHash([IO.File]::ReadAllBytes($p))).Replace('-','')}finally{$hash.Dispose()} }" ^
   "function Test-PackageFiles([string]$folder) {" ^
   "$sum=''; foreach($f in $files){$path=Join-Path $folder $f; if(!(Test-Path -LiteralPath $path -PathType Leaf)){return $false}; $sum+=(Get-RjcHash $path)};" ^
   "$h=[Security.Cryptography.SHA256]::Create(); try{return ([BitConverter]::ToString($h.ComputeHash([Text.Encoding]::ASCII.GetBytes($sum))).Replace('-','') -eq $expected)}finally{$h.Dispose()} }" ^
   "if(!(Test-Path -LiteralPath $zip -PathType Leaf)){throw 'Keep research-journal-club.zip beside this installer.'};" ^
-  "if((Get-RjcHash $zip) -ne '410049E826675E74ECBC043A2EF3E858592011B2B2EB7CB7752F2FE0D8C2B2CA'){throw 'ZIP checksum failed. Use the matching original ZIP and installer.'};" ^
+  "if((Get-RjcHash $zip) -ne 'BF86E60C92B0FE5E01B29FE511ABFA3BD3CB4086765178AA4F57D9FF037C6334'){throw 'ZIP checksum failed. Use the matching original ZIP and installer.'};" ^
   "Write-Host '[OK] ZIP verified.'; Write-Host 'Destination' $dst;" ^
   "if(Test-Path -LiteralPath $root){" ^
   "foreach($dir in (Get-ChildItem -LiteralPath $root -Force)){" ^

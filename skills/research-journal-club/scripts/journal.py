@@ -127,11 +127,18 @@ def figures(t, images, area):
         t.picture(img,a,b,c,d)
 
 
+def point_pairs(spec):
+    entries = spec.get('points')
+    if not isinstance(entries, list) or not entries or any(
+        not isinstance(pair, list) or len(pair) != 2 or
+        any(not isinstance(v, str) or not v.strip() for v in pair) for pair in entries
+    ):
+        raise ValueError('Provide nonempty [heading, body] pairs')
+    return entries
+
+
 def groups(t, spec, x,y,w,h, *, compact):
-    entries = spec['points']
-    if not 1<=len(entries)<=5 or any(not isinstance(p,list) or len(p)!=2 or
-        any(not isinstance(v,str) or not v.strip() for v in p) for p in entries):
-        raise ValueError('Use one to five nonempty [heading, body] pairs')
+    entries = point_pairs(spec)
     n = len(entries)
     key_pt = spec.get('key_pt',12.5 if compact else 16)
     key_h = key_pt*1.35/72+.025
@@ -232,21 +239,44 @@ def profiles(t, p):
         divider(t,6.58,4.79,.01,1.96)
 
 
-def rationale(t,p):
-    """A research question follows two to four rows of prior evidence."""
-    pts=p["points"]
-    if not 2<=len(pts)<=4:
-        raise ValueError('Use 2 to 4 contextual paragraphs')
-    dy=4.54/len(pts)
-    for i,(topic,txt) in enumerate(pts):
-        y=1.00+dy*i
-        t.text('key'+str(i),topic,.43,y,2.88,dy-.16,16.6,t.teal,True,center=True)
-        t.text('body'+str(i),txt,3.52,y,9.31,dy-.16,p.get('body_pt',15.4),center=True)
-        if i<len(pts)-1:
-            divider(t,.43,y+dy-.075,12.4,.007)
-    divider(t,.45,5.69,.056,.94)
-    t.text('topic',p['topic'],.70,5.66,2.54,1.00,17,t.teal,True,center=True)
-    t.text('question',p['question'],3.52,5.61,9.32,1.16,17.5,bold=True,center=True)
+def rationale(t, p):
+    """Keep equal rows when they fit, otherwise give longer paragraphs more space."""
+    pts = point_pairs(p)
+    show_question = 'question' in p or 'topic' in p
+    if show_question and not all(isinstance(p.get(k), str) and p[k].strip()
+                                 for k in ('topic', 'question')):
+        raise ValueError(f'Page {t.no}: provide both topic and question or omit both')
+    space = 4.54 if show_question else 5.90
+    gap = .16
+    sizes = [p['body_pt']] if 'body_pt' in p else [15.4, 15, 14.5, 14]
+    for pt in sizes:
+        if not isinstance(pt, (float, int)) or isinstance(pt, bool) or not 10.5 <= pt < float('inf'):
+            raise ValueError('Use at least 10.5 pt for background text')
+        needs = [max(len(lines(t, key, 2.88, 16.6, True)) * 16.6,
+                     len(lines(t, body, 9.31, pt)) * pt) * 1.34 / 72 + gap
+                 for key, body in pts]
+        if sum(needs) <= space:
+            break
+    else:
+        raise ValueError(f'Page {t.no}: background is too tall. Condense repeated context '
+                         'or split at a change of question and update evidence pages.')
+    row = space / len(pts)
+    if max(needs) <= row:
+        heights = [row] * len(pts)
+    else:
+        extra = (space - sum(needs)) / len(pts)
+        heights = [need + extra for need in needs]
+    y = 1.00
+    for i, ((key, body), dy) in enumerate(zip(pts, heights)):
+        t.text(f'key{i}', key, .43, y, 2.88, dy-gap, 16.6, t.teal, True, center=True)
+        t.text(f'body{i}', body, 3.52, y, 9.31, dy-gap, pt, center=True)
+        y += dy
+        if i < len(pts)-1:
+            divider(t, .43, y-.075, 12.4, .007)
+    if show_question:
+        divider(t, .45, 5.69, .056, .94)
+        t.text('topic', p['topic'], .70, 5.66, 2.54, 1.00, 17, t.teal, True, center=True)
+        t.text('question', p['question'], 3.52, 5.61, 9.32, 1.16, 17.5, bold=True, center=True)
 
 
 def symbol(t, index, kind, box, color, edge=None):
@@ -274,8 +304,8 @@ def study(t,p):
         return
     steps=p['steps']
     n=len(steps)
-    if n not in (3,4):
-        raise ValueError('Use 3 or 4 steps for a diagram or supply the original design figure')
+    if n not in (2,3,4):
+        raise ValueError('Use 2 to 4 steps per native diagram, split by phase, or supply the original figure')
     t.text('topic',p['topic'],.43,.89,12.46,.50,15,t.grey,center=True)
     stride=12.72/n
     for i,(ref,topic,body) in enumerate(steps):

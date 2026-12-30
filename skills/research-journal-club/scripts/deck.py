@@ -36,10 +36,16 @@ def wrap(text, capacity):
     result = []
     for line in text.split('\n'):
         run = ''
-        for word in re.findall(r"[A-Za-z0-9\u00c0-\u024f]+(?:[./\-][A-Za-z0-9]+)*|.", line):
+        for word in re.findall(journal.STAT + r"[A-Za-z0-9\u00c0-\u024f]+(?:[./\-][A-Za-z0-9]+)*|.", line):
             if run and units(run+word) > capacity and word not in '，。！？％）】、；：.,;:!?':
-                result.append(run.rstrip())
-                run = ''
+                # Carry an opening bracket with its comparison, e.g. （HR 0.85）.
+                line_end = run.rstrip()
+                if len(line_end) > 1 and line_end[-1] in '（“(【':
+                    run, line_end = line_end[-1], line_end[:-1]
+                else:
+                    run = ''
+                if line_end:
+                    result.append(line_end.rstrip())
             run += word if run else word.lstrip()
         result.append(run.rstrip())
     return result
@@ -62,7 +68,7 @@ class Talk:
             raise ValueError('Built-in compositions require wide 16:9 slides. Keep the source size and adapt positions for other aspect ratios.')
         self.scale = self.sy / Inches(1)
         self.font = plan.get('font', 'Microsoft YaHei')
-        self.ink, self.teal, self.grey = '172C3C', plan.get('accent','007468'), '485E6C'
+        self.ink = self.teal = self.grey = '000000'
         self.prs.core_properties.author = plan.get('author', 'Journal Club')
         self.prs.core_properties.title = plan['slides'][0]['title'].replace('\n',' ')
         self.prs.core_properties.subject = plan.get('paper','')
@@ -105,7 +111,7 @@ class Talk:
             r.font.name = self.font
             r.font.size = Pt(pt*self.scale)
             r.font.bold = bold
-            r.font.color.rgb = col(ink or self.ink)
+            r.font.color.rgb = col(self.ink)
             props = r._r.get_or_add_rPr()
             props.set('lang','zh-CN')
             for key in ('ea','cs'):
@@ -149,7 +155,7 @@ class Talk:
             node.getparent().remove(node)
         typ = item['layout']
         s.name = 'jc.layout.'+typ
-        notes = item.get('notes','')
+        notes = journal.speaker_notes(item)
         if not notes.strip():
             raise ValueError(f'Page {n} needs real speaker notes')
         s.notes_slide.notes_text_frame.text = notes
@@ -172,15 +178,9 @@ class Talk:
                 self.picture(images[0],.68,3.64,12.03,2.79)
             else:
                 t('question',item.get('question',''),.68,4.28,11.97,1.68,26,self.teal,True)
-            t('source',source,.68,6.73,12.01,.46,12,self.grey)
             return
         t('section',label,.63,.29,7.2,.33,13,self.teal,True)
-        running = self.plan.get('running','')
-        journal_w = min(4.72,max(3.5,units(running)*12*1.08/72))
-        t('journal',running,12.69-journal_w,.29,journal_w,.33,12,self.grey,False,'right')
         t('title',title,.63,.78,12.14,.76,item.get('pt',28),bold=True)
-        t('source',source,.63,6.93,11.15,.35,11.5,self.grey)
-        t('page',str(n).zfill(2),11.95,6.93,.74,.37,13,self.teal,True,'right')
         summary = item.get('summary','')
         if summary:
             t('summary',summary,.63,6.05,12.07,.68,item.get('summary_pt',19),self.teal,True,center=True)
@@ -252,15 +252,16 @@ class Talk:
             for j,value in enumerate(row):
                 cell=obj.cell(i,j)
                 cell.fill.solid()
-                cell.fill.fore_color.rgb=col(self.ink if not i else ('ECF4F3' if i%2 else 'F6F8FA'))
+                cell.fill.fore_color.rgb=col('DFE3E6' if not i else ('FFFFFF' if i%2 else 'F4F5F6'))
                 cell.vertical_anchor=MSO_ANCHOR.MIDDLE
                 cell.text=str(value)
                 for p in cell.text_frame.paragraphs:
+                    p.alignment = PP_ALIGN.CENTER
                     for r in p.runs:
                         r.font.name=self.font
                         r.font.size=Pt(self.item.get('body_pt',17)*self.scale)
                         r.font.bold=not i or not j
-                        r.font.color.rgb=col('FFFFFF' if not i else self.ink)
+                        r.font.color.rgb=col(self.ink)
 
 
 def build(plan_file,output):
@@ -280,7 +281,7 @@ def build(plan_file,output):
         if len(check.slides)!=len(plan['slides']):
             raise RuntimeError('Slide count changed')
         for i,(s,expected) in enumerate(zip(check.slides,plan['slides']),1):
-            if not s.has_notes_slide or s.notes_slide.notes_text_frame.text.strip()!=expected['notes'].strip():
+            if not s.has_notes_slide or s.notes_slide.notes_text_frame.text.strip()!=journal.speaker_notes(expected):
                 raise RuntimeError(f'Notes mismatch on {i}')
         os.replace(candidate,output)
     print(output.name,len(plan['slides']),'slides;',len(talk.assets),'unique images')

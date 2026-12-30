@@ -1,11 +1,19 @@
 ---
 name: research-journal-club
-description: "Prepare Chinese biomedical journal club talks from papers, full-text PDFs, source figures, tables and supplements. Use for 科研文献汇报、文献组会、论文做 PPT、逐图精读、详细版文献汇报、复杂主图拆页、补充图表解读、Discussion 专项、文献 PPT 修改、中文讲稿或导师答疑, including mechanism studies, immunology, TCRs, clinical trials and omics. Produce editable PowerPoint slides and native speaker notes when requested. Exclude routine progress reports and thesis defenses unless the user requests a literature presentation."
+description: "Prepare Chinese biomedical journal club talks from papers, full-text PDFs, source figures, tables and supplements. Use for 科研文献汇报、文献组会、论文做 PPT、逐图精读、详细版文献汇报、只看 PPT 读懂论文、独立阅读版、复杂主图拆页、补充图表解读、Discussion 专项、文献 PPT 修改、中文讲稿或导师答疑, including mechanism studies, immunology, TCRs, clinical trials and omics. Produce editable PowerPoint slides and native speaker notes when requested. Exclude routine progress reports and thesis defenses unless the user requests a literature presentation."
 ---
 
 # 科研文献精读与汇报
 
 按论文的研究顺序讲图。讲清每组实验的目的、样本与对照、检测技术与指标、定量结果，以及证据能支持的判断。把这些信息组织成分图旁的自然句，省去五个固定标签。默认简体中文，基因、蛋白、模型、队列及专业缩写沿用原文。保留原始材料，另存新稿。
+
+## 让正文能独立阅读
+
+默认让有本领域基础、没读过原文的研究生关掉备注也能理解论文。让读者从主讲页说出为什么做、比较谁、怎么测、差多少、能推出什么，以及下一组实验为何必要。按分图自然行文，避免逐页套用固定栏目。正文用黑字、浅灰底黑字表头，保留原图色彩。全稿不放出处、版权或页码页脚，来源、许可和精确定位留在原生备注。
+
+- 每次更换模型、队列或终点，用一句话交代变更目的。研究设计页把每一种检测与它实际包含的组别对应起来。患者观察、体外验证和动物结局各自限定范围。
+- 从讨论的主要判断反查主讲图。如果读者仍需跳到备查才能知道关键对照比较了谁、说明了什么，把决定性读数和解释提到相关结果页。原图很小时另给放大页，正文写明补图编号和备查位置。不得仅凭标题、口播、图例颜色或很小的图片传达必要条件。
+- 先从原文独立选出最易误读的结论与限定，把关键整句填入 `on_slide`，再组织右栏。按 [输入约定](references/plan.md) 运行成稿校验，再做一次隐藏备注的独立复读。密度、用词和分页服从证据，保留已足够清楚的页面。
 
 ## 确定任务
 
@@ -20,8 +28,8 @@ description: "Prepare Chinese biomedical journal club talks from papers, full-te
 
 1. **题名与作者**。合并成一张纯文字题名页（`profiles`）。保留中英文题名、作者署名、期刊年份及第一作者和通讯作者简介。按期刊核对共同第一和共同通讯。结合机构履历简述单位、相关学术背景与研究方向，来源放备注。资料不足时只写经核实的身份与单位。略去分工、人物照片和封面配图。
 2. **背景与设计**。紧扣引言，先把背景和科学问题试排在一页（`rationale`）。多项前期研究若共同指向一个问题，放在一起交代已知发现、关键定量依据、尚未解决的问题和本文切入点。若需展开独立线索、解读前期原图，或调整后仍影响阅读，按内容分开，末页收束到研究问题。随后单设 Study Design（`study`），优先用展示研究设计的原文图形摘要、流程图，缺少合适的图则根据正文绘制可编辑研究路线，交代比较对象、主要读数与对应主图。复杂设计可按阶段展开。临床试验把样本量估算中的假设值标清，在主要结果页与实测值对照。以最终机制为主的图留给讨论。
-3. **结果**。依正文主图顺序，默认一幅完整主图一页。左上角用 Result 1 对应 Fig. 1，以此类推。标题用对应 Results 小标题的中文译文。跨小节或多图共用标题时按 [读图与证据核查](references/reading.md) 安排，保留主图编号。把决定结论的补图、对照和扩展数据放回相应结果。若分图改变了分析人群、检测指标或实验问题，且同页难以解释清楚，按问题拆成同号续页，完整原图留备查。禁止为凑页数而漏掉关键分图或缩小字号。
-4. **讨论**。默认 1 页（`interpretation`）。左侧保留能解释发现的原文机制图或图形摘要，要点按序编号，通常四点，内容重合时合并。用具体小标题依次回答开场问题、解释机制或与既往研究的区别、说明研究意义、交代局限和未验证推断。无合适图片可排纯文字。若机制图或影响结论的局限需要单独分析，可继续展开。把作者的解释、汇报者的判断和仍待验证的问题分开。主讲到此结束。
+3. **结果**。依正文主图顺序，默认一幅完整主图一页。左上角用 Result 1 对应 Fig. 1，以此类推。标题用对应 Results 小标题的中文译文。跨小节或多图共用标题时按 [读图与证据核查](references/reading.md) 安排，保留主图编号。把决定结论的补图、对照和扩展数据放回相应结果。若分图改变了分析人群、检测指标或实验问题，且同页难以解释清楚，按问题拆成同号续页，在需要识别全貌或核实图例时将整图留备查。禁止为凑页数而漏掉关键分图或缩小字号。
+4. **讨论**。默认 1 页（`interpretation`）。左侧保留能解释发现的原文机制图或图形摘要，要点按序编号，通常四点，内容重合时合并。用具体小标题回答开场问题、解释机制并检验替代解释、对照既往工作指出新认识、交代局限和未验证推断。无合适图片可排纯文字。若机制图或影响结论的局限需要单独分析，可继续展开。把作者的解释、汇报者的判断和仍待验证的问题分开。主讲到此结束。
 5. **备查**。按需补入有助于答疑的原图或表格。默认省去目录、纯过渡页、单独的创新点、重复总结、个人思考、课题启发和致谢页。讲稿也不作个人课题延伸。
 
 ## 从原文到交付

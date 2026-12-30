@@ -1,6 +1,7 @@
 """Paper-first layouts. Coordinates are inches on a 13 1/3 x 7 1/2 canvas."""
 from __future__ import annotations
 from functools import lru_cache
+import unicodedata
 import os
 import re
 from PIL import ImageFont
@@ -8,7 +9,12 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.dml.color import RGBColor
 
 FORMATS = {'profiles','rationale','study','literature', 'authors', 'context', 'result', 'support', 'interpretation', 'evidence_table'}
-TOKEN = re.compile(r"P\s*[=<>≤≥]\s*[0-9.]+|(?:[≥≤<>]\s*)?\d+(?:\.\d+)?(?:[–∶/]\d+(?:\.\d+)?)*(?:%|\s*(?:分钟|小时|秒|μm/min|μm|min|mg|ng|mL))(?=$|[^a-zA-Z0-9])|[a-zA-Z0-9α-ωΔÀ-ÿ]+(?:[./:∶·–-][A-Za-zα-ω0-9]+)*[%⁺⁻]?|.")
+# Preserve comparisons, magnitudes and their units on both layout paths.
+NUM = r"\d+(?:,\d{3})*(?:\.\d+)?"
+STAT = (r"(?:(?:HR|OR|RR)\s*(?:[=＝]\s*)?|[Nn]\s*[=＝]\s*|[Pp]\s*[≤≥<>=]\s*)" + NUM + r"%?|"
+        + NUM + r"(?:\s*×\s*10[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+|[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+|\s*(?:mm³|mm²|cm³|cm²|mL|min|h)(?![A-Za-z0-9]))|"
+        r"\d{1,3}(?:,\d{3})+(?:\.\d+)?%?|")
+TOKEN = re.compile(STAT + r"P\s*[=<>≤≥]\s*[0-9.]+|(?:[≥≤<>]\s*)?\d+(?:\.\d+)?(?:[–∶/]\d+(?:\.\d+)?)*(?:%|\s*(?:分钟|小时|秒|μm/min|μm|min|mg|ng|mL))(?=$|[^a-zA-Z0-9])|[a-zA-Z0-9α-ωΔÀ-ÿ]+(?:[./:∶·–-][A-Za-zα-ω0-9]+)*[%⁺⁻]?|.")
 PUNCT = '，。；：、）,.?！？」%)”】'
 
 
@@ -49,9 +55,14 @@ def lines(t, value, width, pt, bold=False):
                     continue
                 tail = ''
                 if row[-1] in '（“(【' or token in PUNCT:
-                    cut = len(row)-1
-                    while cut > 0 and row[cut].isascii() and row[cut].isalnum() and row[cut-1].isascii() and row[cut-1].isalnum():
-                        cut -= 1
+                    # Move a complete number with its unit when punctuation wraps.
+                    tokens = TOKEN.findall(row)
+                    last = len(tokens)-1
+                    while last and tokens[last] in PUNCT:
+                        last -= 1
+                    if last and tokens[last-1] in '（“(【':
+                        last -= 1
+                    cut = len(row) - sum(map(len, tokens[last:]))
                     if cut:
                         tail, row = row[cut:],row[:cut]
                 out.append(row.strip())
@@ -74,7 +85,7 @@ def divider(t, x, y, w, h):
     sh = t.slide.shapes.add_shape(MSO_SHAPE.RECTANGLE,*t.rect(x,y,w,h))
     sh.name = 'jc.rule.' + str(sh.shape_id)
     sh.fill.solid()
-    sh.fill.fore_color.rgb = RGBColor.from_string('C9DADD')
+    sh.fill.fore_color.rgb = RGBColor.from_string('C6CACD')
     sh.line.fill.background()
     sh.shadow.inherit=False
     for effect in sh._element.xpath('./p:style/a:effectRef'):
@@ -334,7 +345,7 @@ def render(t):
     p=t.item
     mode=p['layout']
     if not p.get('source'):
-        raise ValueError('Add a short source to the page and a precise reference to the notes')
+        raise ValueError('Set source for notes and keep precise references in the speaker notes')
     if mode=='profiles':
         profiles(t,p)
     elif mode=='literature':
@@ -366,8 +377,6 @@ def render(t):
                 raise ValueError('Use support for scanned tables')
             t.table(p['table'],.94,5.95)
     annotations(t,p)
-    divider(t,.34,7.005,12.64,.008)
-    t.text('source',p['source'],.34,7.065,12.64,.30,10.25,t.grey,center=True)
 
 
 def check_evidence(plan):
@@ -410,3 +419,44 @@ def check_evidence(plan):
             f=im['file'] if isinstance(im,dict) else im
             if f not in linked:
                 raise ValueError(f'Page {i}: explicitly assign the source of {f} in evidence.files')
+
+
+def speaker_notes(item):
+    """Preserve the talk and the source in the native notes, also on older plans."""
+    notes = item.get('notes', '').strip()
+    source = str(item.get('source') or '').strip()
+    if notes and source and not re.search(r"(?<![A-Za-z0-9])" + re.escape(source) + r"(?![A-Za-z0-9])", notes):
+        return notes + '\n\n文献出处　' + source
+    return notes
+
+
+def visible_requirements(item):
+    """Page claims are full sentences. Per-image must_show may include short labels."""
+    for spec, key in [(item, 'on_slide')] + [
+            (im, 'must_show') for im in item.get('images', []) if isinstance(im, dict)]:
+        if key not in spec:
+            continue
+        values = spec[key]
+        if (not isinstance(values, list) or not values or
+                any(not isinstance(v, str) or not v.strip() for v in values)):
+            raise ValueError(f'{key} requires a list of nonempty strings')
+        for value in values:
+            yield value, key == 'on_slide'
+
+
+def visible_match(text, value, sentence):
+    def normalize(s):
+        return re.sub(r'\s+', '', unicodedata.normalize('NFKC', s))
+    t, v = normalize(text), normalize(value)
+    if sentence:
+        # Match complete clauses so a negated result cannot satisfy its positive form.
+        return bool(re.search(r'(?:^|[。！？!?；;])' + re.escape(v.rstrip('。！？!?；;')) +
+                              r'(?=$|[。！？!?；;])', t))
+    for hit in re.finditer(re.escape(v), t):
+        a, b = t[:hit.start()], t[hit.end():]
+        if v[0].isdigit() and re.search(r'[\d/+−-]$|\d[.,]$', a):
+            continue
+        if v[-1].isdigit() and re.match(r'[\d/%]|[.,]\d', b):
+            continue
+        return True
+    return False

@@ -4,14 +4,16 @@
 
 [下载技能 ZIP](https://github.com/anvajhhf/research-journal-club/raw/refs/heads/main/research-journal-club.zip) · [下载 Windows 安装程序](https://github.com/anvajhhf/research-journal-club/raw/refs/heads/main/Install-JournalClub.cmd) · [查看技能文件](skills/research-journal-club/)
 
-## 详细版
+## v5 独立阅读版
 
-适合博士组会或需要深入读图的汇报。每组实验讲清研究目的、样本与对照、检测方法、定量结果和结论范围。没有指定时长时，详细版主讲约 20–22 分钟，按论文难度调整页数。
+默认让有专业基础、没读过论文的听众关掉备注也能理解主线。每组实验讲清研究目的、样本与对照、检测方法、定量结果和结论范围。没有指定时长时，详细版主讲约 20–22 分钟，按论文难度调整页数。
 
 - 背景与科学问题先试排一页。多项先例可以放在一起讲，长短段落按需分配空间。若需展开前期原图、独立研究问题或内容过密，再分开讲。
 - 普通主图保留一页。分图过密时按问题拆为同号续页，关键补图随主图，整图留作备查。
 - 临床试验分开讲设计假设、实际结果、事后校正和应答者分析。免疫学实验说明阳性判据、各组分母、峰值来源及功能证据的限度。
-- 逐页保留可编辑中文讲稿，按需加入答疑，并核对换页后的时间和备查位置。
+- 材料从患者换到动物、读数从细胞比例换到绝对数时，正文交代每次比较的对象、分母和限制。影响主结论的补图随结果讲解。
+- 全稿的可编辑文字用黑色，表头用浅灰底，论文原图保留原色。来源、图表许可和讲稿放在原生备注，取消页面底部的出处、版权和页码。
+- 通过 `on_slide` 指定必须在正文出现的完整句子。成稿检查会区分只见于备注和完全遗漏的句子。图表读数可用 `must_show` 标记。核对后还要隐藏备注通读，逐页确认结论和证据相符。
 
 ## 怎么用
 
@@ -27,7 +29,7 @@
 - **Windows 上的 Codex** 将上面两个下载文件放在同一目录，保留文件名。检查安装程序内容后双击运行。程序先校验压缩包，再把 12 个文件装到当前用户的 `%USERPROFILE%\.agents\skills\research-journal-club`。也可在该目录打开命令提示符，运行 `Install-JournalClub.cmd /check` 只做预检。
 - **其他本地环境** 将 ZIP 中的 `research-journal-club` 文件夹解压到 `~/.agents/skills/`。见 [Codex 技能目录说明](https://developers.openai.com/codex/skills/)。
 
-本机安装和 ChatGPT 账号导入分别管理。安装程序不联网、不下载依赖、不覆盖同名内容。更新时请同时下载新版 ZIP 和同版 CMD。先将旧版整个文件夹移到技能目录之外作备份，在下载目录运行 `Install-JournalClub.cmd /check` 通过后再安装。旧版和本地修改版都不会被自动覆盖。
+本机安装和 ChatGPT 账号导入分别管理。安装程序离线运行，更新时请同时下载新版 ZIP 和同版 CMD。程序逐文件校验后，可将完整未改动的 v4 自动备份到技能目录之外，再安装 v5。已安装同一版时只做核验。检测到本地修改、额外文件或不匹配的版本时会停止，保留原目录。
 
 ## 汇报结构
 
@@ -71,4 +73,6 @@ python -m unittest discover -s tests -p "test_*.py"
 
 ## 文件校验
 
-技能 ZIP 的 SHA-256 为 `BF86E60C92B0FE5E01B29FE511ABFA3BD3CB4086765178AA4F57D9FF037C6334`。
+技能 ZIP 的 SHA-256 为 `0BDF630D4F64FDF4E4674C011EA82A7C4457DD99D81D641BFE5FA41FD82AF1EA`。
+
+Windows 安装程序的 SHA-256 为 `B2A477B8BD1B313BB899FE9A076E14B203567D2B8141FD9911F741425AD4A7CF`。

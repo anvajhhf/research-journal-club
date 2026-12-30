@@ -13,6 +13,11 @@ from pptx import Presentation
 from pptx.oxml.ns import qn
 from pptx.parts.image import Image
 
+if __package__:
+    from . import journal
+else:
+    import journal
+
 
 def clean(value):
     return " ".join(str(value or "").split())
@@ -31,9 +36,8 @@ def check_content(spec, objects, flag):
     strict = spec.get("layout") in ("result", "support") and (
         "points" in spec or "figure" in spec or "table" in spec)
     if strict:
-        for field in ("title", "source"):
-            if spec.get(field):
-                expected["jc." + field] = spec[field]
+        if spec.get("title"):
+            expected["jc.title"] = spec["title"]
     if spec.get("section"):
         expected["jc.section"] = spec["section"]
     mode=spec.get("layout")
@@ -58,6 +62,12 @@ def check_content(spec, objects, flag):
         for i, (key, body) in enumerate(spec.get("points", [])):
             expected[f"jc.key{i}"] = key
             expected[f"jc.body{i}"] = body
+    if "rows" in spec:
+        keys = ("rowkey", "rowtext") if mode in ("authors", "context") else ("key", "body")
+        families.extend(keys)
+        for j, (heading, text) in enumerate(spec["rows"]):
+            expected[f"jc.{keys[0]}{j}"] = heading
+            expected[f"jc.{keys[1]}{j}"] = text
     if "labels" in spec or strict:
         families.append("label")
         for i, label in enumerate(spec.get("labels", [])):
@@ -218,7 +228,7 @@ def inspect_slide(slide, idx, spec, size, seen, issues, checked, plan_dir, numbe
     if not isinstance(images, list):
         raise ValueError(f"第 {idx} 页的 images 必须是列表")
     texts, named, signatures, pictures = [], {}, [], []
-    objects, boxes = {}, []
+    objects, boxes, body, annotated = {}, [], [], []
     photos = 0
     column_chars, column_pts = 0, set()
     full_image = False
@@ -238,6 +248,26 @@ def inspect_slide(slide, idx, spec, size, seen, issues, checked, plan_dir, numbe
         txt = clean(shape.text) if shape.has_text_frame else ""
         if shape.has_table:
             txt = clean(" ".join(c.text for row in shape.table.rows for c in row.cells))
+        if layout or spec:
+            if name in ("jc.source", "jc.license", "jc.page", "jc.figure") or (
+                    name.startswith("jc.rule.") and box and box[1] >= height * .93
+                    and box[2]-box[0] > width * .7):
+                flag("footer", f"{name} 为多余页脚或右上角图号。", True)
+            if txt and any(r.xpath("./a:rPr/a:solidFill/a:srgbClr/@val") != ["000000"]
+                           for r in el.xpath(".//a:r[a:t]") if r.xpath("./a:t/text()")):
+                flag("font_color", f"{name} 有非黑色或未明确指定为黑色的文字。", True)
+            if shape.has_table:
+                for cell in shape.table.rows[0].cells:
+                    if cell._tc.xpath("./a:tcPr/a:solidFill/a:srgbClr/@val") != ["DFE3E6"]:
+                        flag("table_header", "表头需要浅灰底 DFE3E6。", True)
+                        break
+        if txt and not el.xpath('.//p:cNvPr[@hidden="1" or @hidden="true"]'):
+            if shape.has_table:
+                body.extend(c.text for row in shape.table.rows for c in row.cells)
+            elif re.fullmatch(r"jc\.(?:body|rowtext|detail|stepbody|label|caption|summary|question)\d*", name):
+                body.append(txt)
+            elif re.fullmatch(r"jc\.(?:key|rowkey|steptitle)\d+", name):
+                annotated.append(txt)
         if evidence and shape.has_text_frame and re.fullmatch(r"jc\.body\d+", name):
             column_chars += len(re.sub(r"\s+", "", shape.text))
             for par in shape.text_frame.paragraphs:
@@ -327,17 +357,23 @@ def inspect_slide(slide, idx, spec, size, seen, issues, checked, plan_dir, numbe
         if title:
             flag("inferred_title", "未使用标题占位符，已按页面文本推定标题。")
     expected_source = clean(spec.get("source"))
-    source = named.get("jc.source", "") or next(
-        (s for s in texts if cites(expected_source, s) or
-         re.search(r"来源|改绘自|整理自|doi[.:\s]|(?:^|\s)(?:fig(?:ure)?\.?|source|table)\s*[:.\d]", s, re.I)), "")
+    source = expected_source if cites(expected_source, notes) else ""
+    if not source and not expected_source:
+        source = next((v.strip() for v in (frame.text if frame is not None else "").splitlines()
+                       if v.startswith(("文献出处", "资料定位")) or "doi.org/" in v), "")
+    for value, strict in journal.visible_requirements(spec):
+        if not any(journal.visible_match(v, value, strict) for v in (body if strict else body + annotated)):
+            only_notes = compact(value) in compact(notes)
+            flag("notes_only" if only_notes else "missing_visible",
+                 ("判断仅见于备注，正文缺少 " if only_notes else "正文未独立呈现 ") + value, True)
     if not title:
         flag("empty_title", "找不到可编辑标题。", bool(expected_title))
     if not notes:
         flag("empty_notes", "原生备注正文为空。", bool(clean(spec.get("notes"))))
     if not source and (photos or expected_source):
-        flag("missing_source", "未识别到图源，检查该图是否需要标注。", bool(expected_source))
+        flag("missing_source", "未在原生备注中识别到计划图源。", bool(expected_source))
     for field, value in (("title", title), ("notes", notes), ("source", source)):
-        want = clean(spec.get(field))
+        want = clean(journal.speaker_notes(spec) if field == "notes" else spec.get(field))
         same = want == value if field == "notes" else compact(want) == compact(value)
         if want and value and not same and not (field == "source" and cites(want, value)):
             flag(field + "_mismatch", f"{field} 与放映顺序中对应的计划不符。", True)
@@ -382,7 +418,7 @@ def audit(path, plan=None, *, plan_dir=None):
     return dict(slides=pages, findings=issues, slide_count=len(pages),
                 high_count=sum(f["severity"] == "high" for f in issues),
                 warning_count=sum(f["severity"] == "warning" for f in issues),
-                unchecked=["实际渲染、字形替换、文字溢出和遮挡", "图中文字、坐标与图例完整性",
+                unchecked=["自动检查只核对已声明的可见句子与读数，证据取舍、含义及未声明的结论须人工复读", "实际渲染、字形替换、文字溢出和遮挡", "图中文字、坐标与图例完整性",
                            "原文、结论与统计口径是否一致", "母版继承效果与放映设备兼容性"])
 
 

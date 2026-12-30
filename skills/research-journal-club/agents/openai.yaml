@@ -1,4 +1,4 @@
 interface:
   display_name: "科研文献精读与汇报"
-  short_description: "按原文逐图讲清实验、对照和定量结果，按内容灵活分页，附讨论与中文讲稿"
-  default_prompt: "用 $research-journal-club 把这篇论文做成中文组会汇报，合并题名与作者，从既往研究引出问题，图示研究设计，按原图讲清方法、对照与结果，结合关键补图讨论发现和局限，按内容灵活分页并附逐页中文讲稿。"
+  short_description: "中文逐图精读，讲明研究动机、关键对照与结果边界，支持脱离讲稿独立阅读"
+  default_prompt: "用 $research-journal-club 把论文做成可独立阅读的中文组会 PPT。以研究问题串联原图、关键对照、定量结果、创新与局限，按图的复杂度分页，附中文讲稿。"

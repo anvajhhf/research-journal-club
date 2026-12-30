@@ -200,7 +200,6 @@ def present_results(t,p):
         raise ValueError('Set figure to a positive integer matching section "Result N" or "Result N（续）"')
     x=13.02-width
     figures(t,p.get('images'),(.24,.82,x-.59,6.13))
-    divider(t,x-.20,.94,.012,5.88)
     groups(t,p,x,.955,width,6.12 if p.get("lead") else 5.86,compact=True)
 
 
@@ -567,7 +566,6 @@ def render(t):
                 if not 3.5<=w<=7.8:
                     raise ValueError('Use 3.5–7.8 inches for the discussion figure column')
                 figures(t,p['images'],(.36,.98,w,5.84))
-                divider(t,w+.57,1.03,.012,5.70)
                 groups(t,p,w+.88,1.02,12.05-w,5.73,compact=False)
             else:
                 groups(t,p,.50,1.02,12.25,5.73,compact=False)

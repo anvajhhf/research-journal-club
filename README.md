@@ -4,7 +4,9 @@
 
 [下载技能 ZIP](https://github.com/anvajhhf/research-journal-club/raw/refs/heads/main/research-journal-club.zip) · [下载 Windows 安装程序](https://github.com/anvajhhf/research-journal-club/raw/refs/heads/main/Install-JournalClub.cmd) · [查看技能文件](skills/research-journal-club/)
 
-## v8 逐组解读分图，按论文正文保留数值精度
+## v8.1 图文间保留留白
+
+结果、补充图、备查和配图讨论页不再添加左右分栏竖线。原图、图注和字号沿用原位置及设置。成稿检查会标出旧模板遗留的图文分隔线。
 
 从原文和补充材料梳理研究问题、实验、结果和作者解释。每组实验交代对象、方法、对照和读数。主讲正文应能独立阅读。默认不加逐页评论，论文报告的局限集中在讨论页。需要批判性评读时可单独指定。
 
@@ -33,7 +35,7 @@
 - **Windows 上的 Codex** 将上面两个下载文件放在同一目录，保留文件名。检查安装程序内容后双击运行。程序先校验压缩包，再把 12 个文件装到当前用户的 `%USERPROFILE%\.agents\skills\research-journal-club`。也可在该目录打开命令提示符，运行 `Install-JournalClub.cmd /check` 只做预检。
 - **其他本地环境** 将 ZIP 中的 `research-journal-club` 文件夹解压到 `~/.agents/skills/`。见 [Codex 技能目录说明](https://developers.openai.com/codex/skills/)。
 
-本机安装和 ChatGPT 账号导入分别管理。安装程序离线运行，更新时请同时下载新版 ZIP 和同版 CMD。程序逐文件校验后，可将完整未改动的 v4、v5、v6 或 v7 自动备份到技能目录之外，再安装 v8。已安装同一版时只做核验。检测到本地修改、额外文件或不匹配的版本时会停止，保留原目录。
+本机安装和 ChatGPT 账号导入分别管理。安装程序离线运行，更新时请同时下载新版 ZIP 和同版 CMD。程序逐文件校验后，可将完整未改动的 v4、v5、v6、v7 或 v8 自动备份到技能目录之外，再安装 v8.1。已安装同一版时只做核验。检测到本地修改、额外文件或不匹配的版本时会停止，保留原目录。
 
 ## 汇报结构
 
@@ -77,6 +79,6 @@ python -m unittest discover -s tests -p "test_*.py"
 
 ## 文件校验
 
-技能 ZIP 的 SHA-256 为 `1AF07FA0327A7EE86C21F416B07FC2BA40775DEF97E8609B7B1339799418D6FD`。
+技能 ZIP 的 SHA-256 为 `913937A95DE3BEA46E2E3CF5939144ECD86E01D66F2AB8402C167892D7570389`。
 
-Windows 安装程序的 SHA-256 为 `A97263CA53A4037FEBD208FBFF7763BCBE42F9B97002BA2BF7F5E9D7C86558E2`。
+Windows 安装程序的 SHA-256 为 `56E242ED2B283CAF4D65E0AD2643BE0DAC97B3FFE91AF669D7722091010320CD`。

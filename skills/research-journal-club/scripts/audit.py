@@ -303,7 +303,8 @@ def inspect_slide(slide, idx, spec, size, seen, issues, checked, plan_dir, numbe
 
     width, height = size
     layout = slide.name.removeprefix("jc.layout.") if slide.name.startswith("jc.layout.") else ""
-    evidence = (spec.get("layout") or layout) in ("result", "support")
+    mode = spec.get("layout") or layout
+    evidence = mode in ("result", "support")
     images = [spec["masthead"]] if spec.get("masthead") else spec.get("images", [])
     if not isinstance(images, list):
         raise ValueError(f"第 {idx} 页的 images 必须是列表")
@@ -331,6 +332,11 @@ def inspect_slide(slide, idx, spec, size, seen, issues, checked, plan_dir, numbe
         if shape.has_table:
             txt = clean(" ".join(c.text for row in shape.table.rows for c in row.cells))
         if layout or spec:
+            # Only legacy layout rules. Never infer separators from the paper artwork.
+            if ((evidence or mode == "interpretation") and name.startswith("jc.rule.") and box
+                    and box[3] - box[1] > height * .50 and box[2] - box[0] < width * .01
+                    and width * .20 < box[0] < width * .85):
+                flag("figure_text_divider", f"{name} 为图文之间的竖向分隔线，请保留留白并移除该线。", True)
             if name in ("jc.source", "jc.license", "jc.page", "jc.figure") or (
                     name.startswith("jc.rule.") and box and box[1] >= height * .93
                     and box[2]-box[0] > width * .7):

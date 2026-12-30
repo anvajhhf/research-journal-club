@@ -41,6 +41,8 @@ def check_content(spec, objects, flag):
     if spec.get("section"):
         expected["jc.section"] = spec["section"]
     mode=spec.get("layout")
+    if spec.get("lead"):
+        expected["jc.lead"]=spec["lead"]
     if mode in ("profiles", "rationale", "study"):
         for field in ("title","journal","authors","subtitle","topic","question","caption"):
             if spec.get(field):
@@ -49,9 +51,19 @@ def check_content(spec, objects, flag):
             for j,fields in enumerate(spec.get(family,[])):
                 for key,content in zip(keys,fields):
                     expected[f"jc.{key}{j}"]=content
+        if mode=="study" and "route" in spec:
+            for i,row in enumerate(spec["route"]):
+                for k,v in zip(('stage','ref','ask','stepbody'),row):
+                    expected[f"jc.{k}{i}"]=v
+                expected[f"jc.number{i}"]=str(i+1)
+                if len(objects.get(f"jc.vector.node{i}",[])) != 1 or (i and
+                        len(objects.get(f"jc.vector.link{i-1}",[])) != 1):
+                    flag("route","路线图节点或连接线缺失。",True)
+        if mode=="profiles" and spec.get("masthead") and len(objects.get('jc.masthead',[])) != 1:
+            flag("missing_masthead","封面缺少期刊原始刊头。",True)
         if mode=="profiles" and any(k.startswith("jc.fig.") or k.startswith("jc.row") for k in objects):
-            flag("cover_extras","合并题名页请去掉图片和贡献表。",True)
-        if mode=="study" and "drawing" in spec:
+            flag("cover_extras","题名页只使用刊头，不放配图和贡献表。",True)
+        if mode=="study" and "drawing" in spec and "route" not in spec:
             expected_parts={f"jc.vector.{i}" for i in range(len(spec["drawing"]))}
             expected_parts.update(f"jc.vector.flow{i}" for i in range(len(spec["steps"])-1))
             actual={k for k in objects if k.startswith("jc.vector.")}
@@ -224,7 +236,7 @@ def inspect_slide(slide, idx, spec, size, seen, issues, checked, plan_dir, numbe
     width, height = size
     layout = slide.name.removeprefix("jc.layout.") if slide.name.startswith("jc.layout.") else ""
     evidence = (spec.get("layout") or layout) in ("result", "support")
-    images = spec.get("images", [])
+    images = [spec["masthead"]] if spec.get("masthead") else spec.get("images", [])
     if not isinstance(images, list):
         raise ValueError(f"第 {idx} 页的 images 必须是列表")
     texts, named, signatures, pictures = [], {}, [], []
@@ -244,6 +256,8 @@ def inspect_slide(slide, idx, spec, size, seen, issues, checked, plan_dir, numbe
     for shape, box in walk(slide.shapes):
         el, name = shape._element, shape.name
         kind = tag(el)
+        if name.startswith('jc.') and el.xpath('./*/p:cNvPr[@hidden="1" or @hidden="true"]'):
+            flag("hidden_object", f"{name} 在放映时不可见。", True)
         objects.setdefault(name, []).append(shape)
         txt = clean(shape.text) if shape.has_text_frame else ""
         if shape.has_table:
@@ -264,7 +278,7 @@ def inspect_slide(slide, idx, spec, size, seen, issues, checked, plan_dir, numbe
         if txt and not el.xpath('.//p:cNvPr[@hidden="1" or @hidden="true"]'):
             if shape.has_table:
                 body.extend(c.text for row in shape.table.rows for c in row.cells)
-            elif re.fullmatch(r"jc\.(?:body|rowtext|detail|stepbody|label|caption|summary|question)\d*", name):
+            elif re.fullmatch(r"jc\.(?:body|rowtext|detail|stepbody|label|caption|summary|lead|question)\d*", name):
                 body.append(txt)
             elif re.fullmatch(r"jc\.(?:key|rowkey|steptitle)\d+", name):
                 annotated.append(txt)
@@ -296,7 +310,8 @@ def inspect_slide(slide, idx, spec, size, seen, issues, checked, plan_dir, numbe
                      bool(precise or txt or name.startswith("jc.")))
             if kind == "pic" and l <= .01*width and t <= .01*height and r >= .99*width and b >= .99*height:
                 full_image = True
-            if kind == "pic" or shape.has_table or re.fullmatch(r"jc\.(?:key|body)\d+", name):
+            if (kind == "pic" or shape.has_table or name == "jc.lead" or
+                    re.fullmatch(r"jc\.(?:key|body|stage|ref|number|ask|stepbody)\d+", name)):
                 boxes.append((name, box))
 
         assets = []
@@ -336,8 +351,15 @@ def inspect_slide(slide, idx, spec, size, seen, issues, checked, plan_dir, numbe
         if target is not None and any(abs(value-target) > .02 for value in column_pts):
             flag("body_pt_mismatch", "右栏实际字号与计划不一致。", True)
     check_content(spec, objects, flag)
-    if evidence:
+    if evidence or spec.get('route'):
         check_boxes(boxes, flag)
+    if spec.get("lead"):
+        lead = dict(boxes).get("jc.lead")
+        groups = [b for n, b in boxes if re.fullmatch(r"jc\.(?:key|body)\d+", n)]
+        if lead and groups:
+            after = spec.get("lead_after", False)
+            if any(lead[1] < b[3] if after else lead[3] > b[1] for b in groups):
+                flag("lead_position", "整页结论的位置与分图说明的顺序不符。", True)
     if full_image and not texts:
         flag("full_image", "整页图片且无可编辑文字，核实是否为有意展示的原图。")
     key = tuple(signatures)
@@ -357,10 +379,10 @@ def inspect_slide(slide, idx, spec, size, seen, issues, checked, plan_dir, numbe
         if title:
             flag("inferred_title", "未使用标题占位符，已按页面文本推定标题。")
     expected_source = clean(spec.get("source"))
-    source = expected_source if cites(expected_source, notes) else ""
-    if not source and not expected_source:
-        source = next((v.strip() for v in (frame.text if frame is not None else "").splitlines()
-                       if v.startswith(("文献出处", "资料定位")) or "doi.org/" in v), "")
+    source = expected_source
+    if frame is not None and any(journal.NOTE_META.match(line.strip()) or
+            (source and clean(line)==source) for line in frame.text.splitlines()):
+        flag("notes_metadata","讲稿里夹有文献、计时或图表索引。",True)
     for value, strict in journal.visible_requirements(spec):
         if not any(journal.visible_match(v, value, strict) for v in (body if strict else body + annotated)):
             only_notes = compact(value) in compact(notes)
@@ -370,17 +392,17 @@ def inspect_slide(slide, idx, spec, size, seen, issues, checked, plan_dir, numbe
         flag("empty_title", "找不到可编辑标题。", bool(expected_title))
     if not notes:
         flag("empty_notes", "原生备注正文为空。", bool(clean(spec.get("notes"))))
-    if not source and (photos or expected_source):
-        flag("missing_source", "未在原生备注中识别到计划图源。", bool(expected_source))
-    for field, value in (("title", title), ("notes", notes), ("source", source)):
+    if spec and not source and photos:
+        flag("missing_source","计划缺少图源信息。",True)
+    for field, value in (("title", title), ("notes", notes)):
         want = clean(journal.speaker_notes(spec) if field == "notes" else spec.get(field))
         same = want == value if field == "notes" else compact(want) == compact(value)
-        if want and value and not same and not (field == "source" and cites(want, value)):
+        if want and value and not same:
             flag(field + "_mismatch", f"{field} 与放映顺序中对应的计划不符。", True)
     if spec.get("layout") and spec["layout"] != (layout or slide.slide_layout.name):
         flag("layout_mismatch", "版式标签与计划不同或无法核实。", bool(layout) or evidence)
     matched = 0
-    if (layout or evidence) and "images" in spec:
+    if (layout or evidence) and ("images" in spec or spec.get('layout')=='profiles'):
         if len(pictures) != len(images):
             flag("image_count", f"图片共 {len(pictures)} 张，计划 {len(images)} 张。", True)
         for i, image in enumerate(images if plan_dir is not None else []):

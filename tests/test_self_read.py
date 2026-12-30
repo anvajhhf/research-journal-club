@@ -1,4 +1,4 @@
-"""Test self-contained pages and note-only sources in generated decks."""
+"""Test self-contained pages and source-free speaker notes in generated decks."""
 import sys
 import unittest
 from pathlib import Path
@@ -40,9 +40,9 @@ class TestSelfRead(unittest.TestCase):
             self.assertIn('（n = 3）。', '\n'.join(lines))
 
     def test_source_boundary_and_idempotence(self):
-        spec = dict(notes='参见 Fig. 10', source='Fig. 1')
+        spec = dict(notes='先看两组曲线。\n\n文献出处　Fig. 10\nFig. 1', source='Fig. 1')
         notes = journal.speaker_notes(spec)
-        self.assertTrue(audit.cites(spec['source'], notes))
+        self.assertEqual('先看两组曲线。', notes)
         self.assertEqual(notes, journal.speaker_notes(dict(spec, notes=notes)))
         self.assertFalse(audit.cites('Fig. 1', 'Fig. 1B'))
 
@@ -62,7 +62,7 @@ class TestSelfRead(unittest.TestCase):
                 if shape.has_text_frame:
                     self.assertNotIn('Fig. 2', shape.text)
                     self.assertNotIn(plan['running'], shape.text)
-            self.assertIn('Fig. 2', slide.notes_slide.notes_text_frame.text)
+            self.assertEqual(item['notes'], slide.notes_slide.notes_text_frame.text)
             self.assertFalse(audit.audit(path, plan)['findings'])
             for claim, code in [('不能作因果推断。', 'notes_only'), ('样本未匹配。', 'missing_visible')]:
                 item['on_slide'] = [claim]

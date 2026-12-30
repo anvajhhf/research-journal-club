@@ -141,7 +141,7 @@ class Talk:
             dy=min(.15,h-hh)
         pic = self.slide.shapes.add_picture(BytesIO(data), *self.rect(x+(dx if dx>.115 or self.item["layout"] in journal.FORMATS else 0),y+dy,ww,hh))
         pic.name = 'jc.fig.' + file.stem
-        pic._element.nvPicPr.cNvPr.set('descr',spec.get('alt',self.item.get('source',file.stem)))
+        pic._element.nvPicPr.cNvPr.set('descr',spec.get('alt') or file.stem)
         if a/ww < 95:
             print('Check source resolution:',self.no,file.name)
         return pic

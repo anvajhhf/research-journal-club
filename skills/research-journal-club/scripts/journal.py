@@ -151,6 +151,19 @@ def point_pairs(spec):
 def groups(t, spec, x,y,w,h, *, compact):
     entries = point_pairs(spec)
     n = len(entries)
+    lead = spec.get('lead', '')
+    if lead and compact:
+        if not isinstance(lead, str) or not lead.strip():
+            raise ValueError('lead must be a short visible sentence')
+        size = spec.get('lead_pt', 12.2)
+        if not 10.5 <= size <= 16:
+            raise ValueError('Use a readable lead')
+        height = len(lines(t, lead, w, size, True))*size*1.34/72 + .035
+        after = spec.get('lead_after', False)
+        t.text('lead', lead, x, y+h-height if after else y, w, height, size, bold=True)
+        h -= height + .185
+        if not after:
+            y += height + .185
     key_pt = spec.get('key_pt',12.5 if compact else 16)
     key_h = key_pt*1.35/72+.025
     pad = .035 if compact else .10
@@ -185,7 +198,7 @@ def present_results(t,p):
     x=13.02-width
     figures(t,p.get('images'),(.24,.82,x-.59,6.13))
     divider(t,x-.20,.94,.012,5.88)
-    groups(t,p,x,.955,width,5.86,compact=True)
+    groups(t,p,x,.955,width,6.12 if p.get("lead") else 5.86,compact=True)
 
 
 def cover(t,p):
@@ -228,24 +241,31 @@ def frontmatter(t,p):
 
 
 def profiles(t, p):
-    """Use two or three concise portraits under the bibliographic information."""
+    """Show a sourced journal masthead, publication date, byline and correspondents."""
     if p.get("images") or p.get("rows") or p.get("labels"):
-        raise ValueError("The combined title and author page is text only")
+        raise ValueError("Only masthead artwork is supported on a profiles page")
     bio = p["profiles"]
-    if len(bio) not in (1, 2, 3):
-        raise ValueError("Summarize one to three author profiles; combine joint groups as needed")
-    t.text('section',p.get('section','文献汇报'),.5,.24,5.45,.42,14,t.teal,True,center=True)
-    t.text('journal',p['journal'],6.08,.24,6.74,.42,14,t.grey,align='right',center=True)
-    t.text('title',p['title'],.49,.89,12.38,1.40,p.get('pt',28),bold=True,center=True)
-    t.text('subtitle',p['subtitle'],.51,2.40,12.34,.64,p.get('subtitle_pt',19.5),t.teal,True,center=True)
-    t.text('authors',p['authors'],.51,3.17,12.30,.89,15.5,center=True)
-    divider(t,.52,4.37,12.23,.009)
+    if not 1 <= len(bio) <= 3:
+        raise ValueError("Select one to three corresponding authors")
+    if p.get('masthead'):
+        if p.get('section'):
+            raise ValueError('The masthead occupies the section position')
+        pic = t.picture(p['masthead'], .49, .18, 2.55, .70)
+        pic.name = 'jc.masthead'
+        pic.left = round(.49*t.sx)
+    else:
+        t.text('section',p.get('section','文献汇报'),.5,.26,5.45,.42,14,bold=True,center=True)
+    t.text('journal',p['journal'],6.08,.28,6.74,.48,14,align='right',center=True)
+    t.text('title',p['title'],.49,.98,12.38,1.18,p.get('pt',28),bold=True,center=True)
+    t.text('subtitle',p['subtitle'],.51,2.24,12.34,.59,p.get('subtitle_pt',19.5),bold=True,center=True)
+    t.text('authors',p['authors'],.51,2.97,12.30,1.31,p.get('author_pt',13.8),center=True)
+    divider(t,.52,4.45,12.23,.009)
     step=12.67/len(bio)
-    for i, (who, role, content) in enumerate(bio):
+    for i,(who,role,content) in enumerate(bio):
         x=.52+step*i
-        t.text('name'+str(i),who,x,4.72,step-.46,.46,18.5,bold=True,center=True)
-        t.text('role'+str(i),role,x,5.25,step-.45,.40,13.5,t.teal,True,center=True)
-        t.text('detail'+str(i),content,x,5.84,step-.43,1.08,13.5)
+        t.text('name'+str(i),who,x,4.68,step-.46,.45,18,bold=True,center=True)
+        t.text('role'+str(i),role,x,5.18,step-.45,.39,13.25,bold=True,center=True)
+        t.text('detail'+str(i),content,x,5.70,step-.43,1.42,p.get('bio_pt',13.5))
     if len(bio)==2:
         divider(t,6.58,4.79,.01,1.96)
 
@@ -308,8 +328,43 @@ def symbol(t, index, kind, box, color, edge=None):
     return sh
 
 
+def study_route(t,p):
+    """Vertical route. Each model, question and comparison share one row."""
+    route=p['route']
+    if not isinstance(route, list) or not 2 <= len(route) <= 6 or any(
+            not isinstance(row,list) or len(row)!=4 or
+            any(not isinstance(v,str) or not v.strip() for v in row) for row in route):
+        raise ValueError("Use 2–6 [stage, reference, question, comparison] rows")
+    if any(k in p for k in ('steps', 'images', 'drawing', 'labels')):
+        raise ValueError('Use route on its own')
+    pitch = 6.12 / len(route)
+    for i,(stage,ref,question,body) in enumerate(route):
+        if (len(lines(t, stage, 2.90, 15.6, True)) > 1 or
+                len(lines(t, ref, 2.90, 11.8)) > 1 or
+                len(lines(t, question, 8.60, 15.3, True)) > 1):
+            raise ValueError(f'Page {t.no}: shorten the label or question at stage {i+1}')
+        cy = .90 + (i+.5)*pitch
+        if i+1 < len(route):
+            symbol(t,'link'+str(i),'line',(.694,cy+.218,.015,pitch-.436),'A7B0B4')
+        symbol(t,'node'+str(i),'dot',(.475,cy-.227,.454,.454),'F0F2F3','879198')
+        t.text('number'+str(i),str(i+1),.488,cy-.19,.422,.38,14,bold=True,align='center',center=True)
+        t.text('stage'+str(i),stage,1.20,cy-.383,2.90,.41,15.6,bold=True,center=True)
+        t.text('ref'+str(i),ref,1.21,cy+.045,2.9,.326,11.8,center=True)
+        pt=p.get('body_pt',13)
+        bw=8.60
+        bh=len(lines(t,body,bw,pt))*pt*1.34/72+.025
+        qh=.338
+        if bh+qh+.14>pitch:
+            raise ValueError(f'Page {t.no}: shorten stage {i+1} or split by question')
+        top = cy - (bh+qh+.04)/2
+        t.text('ask'+str(i),question,4.27,top,bw,qh,15.3,bold=True,center=True)
+        t.text('stepbody'+str(i),body,4.27,top+qh+.04,bw,bh,pt)
+
+
 def study(t,p):
     """Compose a native step diagram or scale an original design diagram."""
+    if 'route' in p:
+        return study_route(t,p)
     if p.get('images'):
         figures(t,p['images'],(.34,.96,12.6,5.82))
         return
@@ -345,7 +400,7 @@ def render(t):
     p=t.item
     mode=p['layout']
     if not p.get('source'):
-        raise ValueError('Set source for notes and keep precise references in the speaker notes')
+        raise ValueError('Keep the source in the plan for verification')
     if mode=='profiles':
         profiles(t,p)
     elif mode=='literature':
@@ -402,13 +457,17 @@ def check_evidence(plan):
         for i in pages:
             if type(i) is not int or not 1<=i<=len(slides):
                 raise ValueError(f'Nonexistent destination for {ref}')
-            if not re.search(r'(?<![A-Za-z0-9])'+re.escape(ref)+r'(?![A-Za-z0-9])',slides[i-1]['notes']):
-                raise ValueError(f'Page {i} notes must cite {ref}')
+            refs = slides[i-1].get('refs')
+            if refs is not None and ref not in refs:
+                raise ValueError(f'Page {i} refs do not include {ref}')
         for f in row.get('files',[]):
             if state!='verified' or not any(f in [im.get('file') if isinstance(im,dict) else im
                     for im in slides[i-1].get('images',[])] for i in pages):
                 raise ValueError(f'Unverified or misplaced panel {f}')
     for i,p in enumerate(slides,1):
+        if 'refs' in p and (not isinstance(p['refs'],list) or set(p['refs']) !=
+                {r['ref'] for r in records if i in r.get('pages',[])}):
+            raise ValueError(f'Page {i} refs and evidence.pages disagree')
         if p.get('layout') not in ('result','support'):
             continue
         confirmed=[r for r in records if i in r.get('pages',[]) and r['status']=='verified']
@@ -421,13 +480,26 @@ def check_evidence(plan):
                 raise ValueError(f'Page {i}: explicitly assign the source of {f} in evidence.files')
 
 
+# Old plans mixed the talk with bibliographic and timing blocks.
+NOTE_META = re.compile(
+    r'^(?:原文小节|文献出处|资料定位|完整署名|版权声明|版权说明|图表索引|主讲时间|讲者计时|'
+    r'备查索引|(?:图形摘要|追问|备答|讲述时间|图表来源|许可|资料来源)[\t　:：]|'
+    r'.*(?:预排.{0,32}第\s*\d+\s*卷|CC BY(?:-NC)?\s+\d|creativecommons\.org/)|'
+    r'(?:主讲|备查)[ \t　:：]+(?:第|\d)|(?:Fig(?:ure)?s?\.?|Table)\s*S?\d[^\n　]*[　\t]|'
+    r'©|https?://|doi\s*[:：]|.*(?:doi\.org/|10\.\d{4,9}/\S+))', re.I)
+
+
 def speaker_notes(item):
-    """Preserve the talk and the source in the native notes, also on older plans."""
-    notes = item.get('notes', '').strip()
+    """Only spoken content is exported. Locators stay in the source plan."""
     source = str(item.get('source') or '').strip()
-    if notes and source and not re.search(r"(?<![A-Za-z0-9])" + re.escape(source) + r"(?![A-Za-z0-9])", notes):
-        return notes + '\n\n文献出处　' + source
-    return notes
+    rows = []
+    for raw in item.get('notes', '').splitlines():
+        text = raw.strip()
+        if text and (text == source or NOTE_META.match(text)):
+            continue
+        if text or (rows and rows[-1]):
+            rows.append(text)
+    return '\n'.join(rows).strip()
 
 
 def visible_requirements(item):

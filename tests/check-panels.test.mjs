@@ -56,3 +56,62 @@ for (const [title, mutate, reason] of [
     assert.throws(() => checkPanels(plan), reason);
   });
 }
+
+function grouped() {
+  return {slides:[{
+    layout:'result', figure:4, section:'Result 4',
+    points:[
+      ['c、d　既往放疗者淋巴细胞较少，应答较弱','未放疗者和既往放疗者的应答峰值中位数分别为基线的 58 倍和 15 倍。'],
+      ['e　强应答患者比例','未放疗组有 88.4%，既往放疗组有 61.9%。既往放疗者中强应答患者比例较低。']
+    ],
+    panel_groups:[
+      {ref:'Fig. 4',panels:['c','d'],finding:'既往放疗者淋巴细胞较少，应答较弱',values:['58 倍','15 倍']},
+      {ref:'Fig. 4',panels:['e'],finding:'既往放疗者中强应答患者比例较低。',values:['88.4%','61.9%']}
+    ],
+    notes:'未放疗组为 61/69，既往放疗组为 13/21。', notes_only_values:['61/69','13/21']
+  }]};
+}
+
+test('check group findings, exact readings, and notes without requiring split pages', () => {
+  assert.deepEqual(checkPanels(grouped()), []);
+});
+
+test('separate figure sources and appendix reuse are valid', () => {
+  const p = grouped();
+  p.slides[0].panel_groups[1] = {ref:'Fig. S4', panels:['d'], finding:'既往放疗者中强应答患者比例较低'};
+  p.slides[0].points[1][0] = '补图 4d　既往放疗者中强应答患者比例较低';
+  p.slides.push({...p.slides[0], layout:'support'});
+  assert.deepEqual(checkPanels(p), []);
+});
+
+test('coverage of an image is insufficient without a corresponding annotation', () => {
+  const p = fixture();
+  p.slides[0].panel_groups = [{ref:'Fig. 2',panels:['a'],finding:'18 / 24 人符合判定标准。'}];
+  assert.throws(() => checkPanels(p), /no annotation for Fig. 2 b/);
+  p.slides[0].panel_groups[0].panels.push('b');
+  assert.equal(checkPanels(p).length, 4);
+});
+
+for (const [title, change, reason] of [
+  ['repeated panel across groups', s => s.panel_groups[1].panels.push('D'), /duplicate annotation/],
+  ['panel range as a single ID', s => s.panel_groups[0].panels = ['c–d'], /list panel letters separately/],
+  ['unpaired point', s => s.panel_groups.pop(), /one panel_groups/],
+  ['missing source', s => delete s.panel_groups[0].ref, /missing ref/],
+  ['empty finding', s => s.panel_groups[0].finding = ' ', /group finding/],
+  ['lead cannot substitute for a group', s => {s.lead = s.points[1][1]; s.points[1][1] = '88.4% 和 61.9%。';}, /group finding/],
+  ['no positive substring in negative sentence', s => {s.panel_groups[0].finding = '应答增加。'; s.points[0][1] += '未发现应答增加。';}, /group finding/],
+  ['rounded figure cannot replace text precision', s => s.points[1][1] = s.points[1][1].replace('88.4%','88%'), /group value/],
+  ['prevent partial rate', s => s.points[1][1] = s.points[1][1].replace('88.4%','188.4%'), /group value/],
+  ['wrong group', s => {s.points[0][1] += '61.9%。'; s.points[1][1] = s.points[1][1].replace('61.9%','62%');}, /group value/],
+  ['missing spoken data', s => s.notes = '13/21。', /missing in notes/],
+  ['no data leak in lead', s => s.lead = '未放疗组为 61 / 69。', /notes-only value/],
+  ['no data leak beside a figure', s => s.labels = [{text:'13/21'}], /notes-only value/],
+  ['no data leak in table', s => s.table = [['人数','61/69']], /notes-only value/],
+  ['no data leak in body', s => s.points[0][1] += '13/21。', /notes-only value/]
+]) {
+  test(title, () => {
+    const p = grouped();
+    change(p.slides[0]);
+    assert.throws(() => checkPanels(p), reason);
+  });
+}

@@ -4,7 +4,7 @@
 
 [下载技能 ZIP](https://github.com/anvajhhf/research-journal-club/raw/refs/heads/main/research-journal-club.zip) · [下载 Windows 安装程序](https://github.com/anvajhhf/research-journal-club/raw/refs/heads/main/Install-JournalClub.cmd) · [查看技能文件](skills/research-journal-club/)
 
-## v7 看图读懂研究设计
+## v8 逐组解读分图，按论文正文保留数值精度
 
 从原文和补充材料梳理研究问题、实验、结果和作者解释。每组实验交代对象、方法、对照和读数。主讲正文应能独立阅读。默认不加逐页评论，论文报告的局限集中在讨论页。需要批判性评读时可单独指定。
 
@@ -12,7 +12,8 @@
 - 背景从引言出发，解释研究对象、已有发现和作者的问题。先试一页，内容需要时再拆页。
 - 研究设计优先采用能说明实验过程的原图。若有多条验证路径，可单列前期观察，横向排列筛选步骤，在下方并列说明各项验证比较了谁、测了什么。按论文实际逻辑选择流程图、时间线或分阶段讲解。
 - 检查成稿时，让没读过论文、没参与制稿的读者只看放映画面。先在研究设计页停下，复述研究思路，再通读全篇指出关键发现和证据。若读者混淆了对象、对照或图意，修改对应页面并换一位读者复测。
-- 结果页用一两句话概括主要发现，再以 A、B、C 等分图逐项说明。也可先呈现对照，最后总结。普通主图保留一页，复杂主图按问题拆成同号续页。关键补图随主图讲解。
+- 结果页用一两句话概括主要发现。同一个分图的说明集中在一起。两张图共同回答一个问题时可合写，每一组都要说清结果的含义。复杂主图按问题拆成同号续页，关键补图随主图讲解。备查页沿用同一原则。
+- 图表直接标出的结果先核对人群、指标和时间点。图上取整、正文有更精确数值时，注释按正文写，原图保持不变。未直接标出的额外数字放在该页演讲者备注中。只有趋势时讲清变化方向，首次出现的缩写就地解释。
 - 临床试验分开讲设计假设、实际结果、事后校正和应答者分析。免疫学实验说明阳性判据、各组分母、峰值来源及功能证据的限度。
 - 材料从患者换到动物、读数从细胞比例换到绝对数时，正文交代每次比较的对象、分母和限制。影响主结论的补图随结果讲解。
 - 文字用黑色，表头用浅灰底，期刊标识和论文图保留原色。演讲者备注只放可直接口述的中文讲稿。英文小节、时间、定位、图源和许可留在制作计划中。
@@ -32,7 +33,7 @@
 - **Windows 上的 Codex** 将上面两个下载文件放在同一目录，保留文件名。检查安装程序内容后双击运行。程序先校验压缩包，再把 12 个文件装到当前用户的 `%USERPROFILE%\.agents\skills\research-journal-club`。也可在该目录打开命令提示符，运行 `Install-JournalClub.cmd /check` 只做预检。
 - **其他本地环境** 将 ZIP 中的 `research-journal-club` 文件夹解压到 `~/.agents/skills/`。见 [Codex 技能目录说明](https://developers.openai.com/codex/skills/)。
 
-本机安装和 ChatGPT 账号导入分别管理。安装程序离线运行，更新时请同时下载新版 ZIP 和同版 CMD。程序逐文件校验后，可将完整未改动的 v4、v5 或 v6 自动备份到技能目录之外，再安装 v7。已安装同一版时只做核验。检测到本地修改、额外文件或不匹配的版本时会停止，保留原目录。
+本机安装和 ChatGPT 账号导入分别管理。安装程序离线运行，更新时请同时下载新版 ZIP 和同版 CMD。程序逐文件校验后，可将完整未改动的 v4、v5、v6 或 v7 自动备份到技能目录之外，再安装 v8。已安装同一版时只做核验。检测到本地修改、额外文件或不匹配的版本时会停止，保留原目录。
 
 ## 汇报结构
 
@@ -60,9 +61,9 @@ python -m pip install python-pptx Pillow pypdfium2
 - [制稿与检查](skills/research-journal-club/references/production.md) 说明 PDF 取图、生成演示文稿及检查方法。单独的脚本不会自动完成全文解读。
 - 预览可使用 Windows PowerPoint 配合 `pywin32`，或 LibreOffice 配合 `pypdfium2`。备用 Node 渲染器依赖特定环境中的 `@oai/artifact-tool`，不随项目分发。
 
-## 可选的分图检查
+## 分图与备注检查
 
-在 [制稿输入示例](skills/research-journal-club/references/plan.md) 中查看 `panels` 和 `must_show` 的示例。使用 Node.js 18 或更新版本即可检查已标注的分图和页面读数，无需安装额外的 npm 包。旧计划无需改动。以下命令在项目根目录执行。
+在 [制稿输入示例](skills/research-journal-club/references/plan.md) 中查看 `panel_groups` 和 `notes_only_values` 的示例。使用 Node.js 18 或更新版本即可核对同页分图重复、结论与关键数据是否写在对应组、仅供口播的数字是否留在备注。原有 `panels` 和 `must_show` 仍可核对跨页覆盖和必显读数。无需安装额外的 npm 包。旧计划无需改动。以下命令在项目根目录执行。
 
 ```sh
 node skills/research-journal-club/scripts/check-panels.mjs work/plan.json
@@ -70,12 +71,12 @@ node --test tests/check-panels.test.mjs
 python -m unittest discover -s tests -p "test_*.py"
 ```
 
-该检查读取制稿计划。成稿仍需运行 `audit.py` 并对照原文逐页查看。
+检查只读取制稿计划中的声明。原图和正文是否属于同一分析，需由制稿人核实。成稿仍需运行 `audit.py` 并对照原文逐页查看。
 
 项目不附论文 PDF、原图、样张或个人研究数据。示例中的 CC BY 4.0 说明仅涉及所引用的论文图。项目代码未另行指定许可证。
 
 ## 文件校验
 
-技能 ZIP 的 SHA-256 为 `C987ABE9F58F24530FDF50FB098C0BD381233E60A7716A03BF50B8756416130C`。
+技能 ZIP 的 SHA-256 为 `1AF07FA0327A7EE86C21F416B07FC2BA40775DEF97E8609B7B1339799418D6FD`。
 
-Windows 安装程序的 SHA-256 为 `111693739BDD2200B1C779BBEDD396DA7AB1C7314962D81EC681D27ACC3EDDF3`。
+Windows 安装程序的 SHA-256 为 `A97263CA53A4037FEBD208FBFF7763BCBE42F9B97002BA2BF7F5E9D7C86558E2`。

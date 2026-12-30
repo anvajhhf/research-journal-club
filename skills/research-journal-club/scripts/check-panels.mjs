@@ -66,6 +66,10 @@ export function checkPanels(plan) {
       }
       if (img.must_show !== undefined) {
         const fields = [...(slide.labels ?? []).map(l => l.text)];
+        if (slide.layout === 'study' && slide.flow) {
+          const {context = [], stages = [], branches = []} = slide.flow;
+          fields.push(...context, ...stages.flat(), ...branches.flat());
+        }
         if (slide.layout === 'result') fields.push(slide.lead, ...(slide.points ?? []).flat());
         for (const value of list(img.must_show, where + ' must_show')) {
           if (!fields.some(s => typeof s === 'string' && contains(s, value))) {

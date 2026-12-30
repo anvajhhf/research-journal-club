@@ -133,6 +133,11 @@ class Talk:
                     data=file.read_bytes()
             self.assets[file] = (a,b,data)
         a,b,data = self.assets[file]
+        if self.item.get("layout")=="study" and "flow" in self.item:
+            left, top, right, bottom = journal.crop_bounds(spec)
+        else:
+            left, top, right, bottom = 0, 0, 1, 1
+        a, b = a*(right-left), b*(bottom-top)
         factor = min(w/a,h/b)
         ww,hh = a*factor,b*factor
         dx = (w-ww)/2
@@ -140,6 +145,9 @@ class Talk:
         if self.item['layout'] in ('focus','model','background') and abs(dy-.15)<.11:
             dy=min(.15,h-hh)
         pic = self.slide.shapes.add_picture(BytesIO(data), *self.rect(x+(dx if dx>.115 or self.item["layout"] in journal.FORMATS else 0),y+dy,ww,hh))
+        if 'flow' in self.item and 'crop' in spec:
+            pic.crop_left, pic.crop_top = left, top
+            pic.crop_right, pic.crop_bottom = 1-right, 1-bottom
         pic.name = 'jc.fig.' + file.stem
         pic._element.nvPicPr.cNvPr.set('descr',spec.get('alt') or file.stem)
         if a/ww < 95:

@@ -28,6 +28,72 @@ def compact(value):
     return "".join(str(value).split())
 
 
+def check_flow(spec, objects, flag, expected):
+    """Read back the plotted design, independently of the surrounding talk."""
+    try:
+        stages,branches,_,ids = journal.flow_spec(spec)
+    except ValueError as exc:
+        flag('flow_spec',str(exc),True)
+        return
+    flow=spec['flow']
+    art={}
+    if 'context' in flow:
+        expected['jc.flow.label'],expected['jc.flow.context']=flow['context']
+        art.update(band='sp',divider='cxnSp')
+    for i,(title,detail) in enumerate(stages):
+        expected[f'jc.flow.head{i}']=title
+        expected[f'jc.flow.detail{i}']=detail
+        if i:
+            art[f'next{i-1}']='cxnSp'
+    art.update(stem='cxnSp',fork='cxnSp')
+    for i,row in enumerate(branches):
+        for k,v in zip(('branch','model','body'),row):
+            expected[f'jc.flow.{k}{i}']=v
+        art[f'edge{i}']='cxnSp'
+    for i,img in enumerate(spec['images']):
+        name=f'jc.flow.image{i}'
+        art[f'image{i}']='pic'
+        for q in objects.get(name,[]):
+            if tag(q._element)!='pic':
+                continue
+            l,u,r,b=journal.crop_bounds(img)
+            target=(l,u,1-r,1-b)
+            crop=(q.crop_left,q.crop_top,q.crop_right,q.crop_bottom)
+            if any(abs(a-b)>.000011 for a,b in zip(target,crop)):
+                flag('flow_crop',f'第 {i+1} 张插图的裁切范围与原计划不符。',True)
+    for key,kind in art.items():
+        matches=objects.get('jc.flow.'+key,[])
+        if len(matches)!=1 or tag(matches[0]._element)!=kind:
+            flag('flow_art',f'设计页缺失或重复了 {key}。',True)
+        elif key.startswith(('next','edge')):
+            q=matches[0]
+            arrow=q._element.xpath('./p:spPr/a:ln/a:tailEnd/@type')
+            if (not arrow or arrow[0]=='none' or
+                    q._element.xpath('./p:spPr/a:xfrm[@flipH="1" or @flipV="1"]')):
+                flag('flow_direction',f'{key} 的箭头缺失或方向不对。',True)
+    for name in objects:
+        if name.startswith('jc.flow.') and name not in expected and name[8:] not in art:
+            flag('flow_extra',f'研究设计图中多出 {name}。', True)
+
+
+def check_flow_boxes(spec,boxes,flag):
+    by_name=dict(boxes)
+    for pos,im in enumerate(spec['images']):
+        if not isinstance(im,dict):
+            continue
+        k=im.get('stage',pos+1)
+        if type(k) is not int:
+            continue
+        cap=by_name.get(f'jc.flow.head{k-1}')
+        b=by_name.get(f'jc.flow.image{pos}')
+        if b and cap and (b[3]>cap[1]+12700 or not cap[0] <= (b[0]+b[2])/2 <= cap[2]):
+            flag('flow_pairing',f'第 {pos+1} 张插图和图下说明错位。',True)
+    for row,n in [('head','stages'),('branch','branches')]:
+        items=[by_name.get(f'jc.flow.{row}{i}') for i in range(len(spec['flow'][n]))]
+        if any(a and b and a[0]>=b[0] for a,b in zip(items,items[1:])):
+            flag('flow_order','研究设计的图文顺序与原计划不符。',True)
+
+
 def check_content(spec, objects, flag):
     """Compare native, named shapes instead of looking for a string anywhere on the slide."""
     expected = {}
@@ -51,6 +117,8 @@ def check_content(spec, objects, flag):
             for j,fields in enumerate(spec.get(family,[])):
                 for key,content in zip(keys,fields):
                     expected[f"jc.{key}{j}"]=content
+        if mode=="study" and "flow" in spec:
+            check_flow(spec,objects,flag,expected)
         if mode=="study" and "route" in spec:
             for i,row in enumerate(spec["route"]):
                 for k,v in zip(('stage','ref','ask','stepbody'),row):
@@ -278,6 +346,10 @@ def inspect_slide(slide, idx, spec, size, seen, issues, checked, plan_dir, numbe
         if txt and not el.xpath('.//p:cNvPr[@hidden="1" or @hidden="true"]'):
             if shape.has_table:
                 body.extend(c.text for row in shape.table.rows for c in row.cells)
+            elif re.fullmatch(r"jc\.flow\.(?:context|body\d+|detail\d+)", name):
+                body.append(txt)
+            elif name.startswith('jc.flow.'):
+                annotated.append(txt)
             elif re.fullmatch(r"jc\.(?:body|rowtext|detail|stepbody|label|caption|summary|lead|question)\d*", name):
                 body.append(txt)
             elif re.fullmatch(r"jc\.(?:key|rowkey|steptitle)\d+", name):
@@ -311,6 +383,7 @@ def inspect_slide(slide, idx, spec, size, seen, issues, checked, plan_dir, numbe
             if kind == "pic" and l <= .01*width and t <= .01*height and r >= .99*width and b >= .99*height:
                 full_image = True
             if (kind == "pic" or shape.has_table or name == "jc.lead" or
+                    (txt and name.startswith('jc.flow.')) or
                     re.fullmatch(r"jc\.(?:key|body|stage|ref|number|ask|stepbody)\d+", name)):
                 boxes.append((name, box))
 
@@ -337,7 +410,7 @@ def inspect_slide(slide, idx, spec, size, seen, issues, checked, plan_dir, numbe
             except Exception as exc:
                 flag("bad_image", f"{name} 图片不可用 {exc}", True)
         if kind == "pic":
-            if evidence and len(pictures) < len(images):
+            if (evidence or spec.get('flow')) and len(pictures) < len(images):
                 check_panel(images[len(pictures)], box, size, len(pictures)+1, flag)
             pictures.append(assets[0] if assets else None)
             if not el.xpath(".//a:blip"):
@@ -351,8 +424,10 @@ def inspect_slide(slide, idx, spec, size, seen, issues, checked, plan_dir, numbe
         if target is not None and any(abs(value-target) > .02 for value in column_pts):
             flag("body_pt_mismatch", "右栏实际字号与计划不一致。", True)
     check_content(spec, objects, flag)
-    if evidence or spec.get('route'):
+    if evidence or spec.get('route') or spec.get('flow'):
         check_boxes(boxes, flag)
+    if 'flow' in spec and not any(f['slide']==idx and f['code']=='flow_spec' for f in issues):
+        check_flow_boxes(spec,boxes,flag)
     if spec.get("lead"):
         lead = dict(boxes).get("jc.lead")
         groups = [b for n, b in boxes if re.fullmatch(r"jc\.(?:key|body)\d+", n)]

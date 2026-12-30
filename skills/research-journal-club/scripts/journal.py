@@ -3,9 +3,12 @@ from __future__ import annotations
 from functools import lru_cache
 import unicodedata
 import os
+import math
 import re
 from PIL import ImageFont
-from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.shapes import MSO_SHAPE, MSO_CONNECTOR
+from pptx.util import Pt
+from pptx.oxml.xmlchemy import OxmlElement
 from pptx.dml.color import RGBColor
 
 FORMATS = {'profiles','rationale','study','literature', 'authors', 'context', 'result', 'support', 'interpretation', 'evidence_table'}
@@ -361,8 +364,149 @@ def study_route(t,p):
         t.text('stepbody'+str(i),body,4.27,top+qh+.04,bw,bh,pt)
 
 
+def crop_bounds(spec):
+    """Fractional left, top, right, bottom coordinates of the visible source rectangle."""
+    box = spec.get("crop", [0, 0, 1, 1])
+    if not isinstance(box, (list,tuple)) or len(box)!=4 or any(
+            type(v) not in (int,float) or not math.isfinite(v) for v in box):
+        raise ValueError("Expected four fractional crop coordinates")
+    l, u, r, b = box
+    if not (0 <= l < r <= 1 and 0 <= u < b <= 1):
+        raise ValueError("Use a positive crop rectangle within the original image")
+    return l, u, r, b
+
+
+def flow_spec(p):
+    """Validate the comparison map and bind each picture to its own stage."""
+    f = p['flow']
+    if not isinstance(f,dict) or any(k in p for k in ('steps','drawing','labels','route','caption','topic')):
+        raise ValueError("Use flow with images only, without another study layout")
+    def fields(row, n):
+        return isinstance(row,list) and len(row)==n and all(isinstance(x,str) and x.strip() for x in row)
+    if 'context' in f and not fields(f['context'],2):
+        raise ValueError("Context needs a label and a sentence")
+    stages, branches = f.get('stages'), f.get('branches')
+    if not isinstance(stages,list) or not 2<=len(stages)<=4 or not all(fields(v,2) for v in stages):
+        raise ValueError("Use 2–4 [heading, detail] stages")
+    if not isinstance(branches,list) or not 1<=len(branches)<=3 or not all(fields(v,3) for v in branches):
+        raise ValueError("Use 1–3 [comparison, model, readout] branches")
+    weights = f.get('weights',[1]*len(branches))
+    if (not isinstance(weights,list) or len(weights)!=len(branches) or
+            any(type(x) not in (int,float) or not math.isfinite(x) or x<=0 for x in weights)
+            or not math.isfinite(sum(weights)) or min(weights)/sum(weights)<.20):
+        raise ValueError("Allow each branch at least 20% of the width")
+    images=p.get("images")
+    if not isinstance(images,list) or not images:
+        raise ValueError("Provide at least one original illustration per stage")
+    ids=[]
+    for i,im in enumerate(images):
+        if not isinstance(im,dict) or not im.get('file'):
+            raise ValueError("Use an image object with file for each illustration")
+        k=im.get("stage",i+1)
+        if type(k) is not int or not 1<=k<=len(stages):
+            raise ValueError('Use one-based stage numbers')
+        ids.append(k)
+        crop_bounds(im)
+        if 'box' in im:
+            box=im['box']
+            if (not isinstance(box,list) or len(box)!=4 or
+                any(type(x) not in (int,float) or not math.isfinite(x) for x in box)
+                or min(box[2:])<=0):
+                raise ValueError("Use [left, top, width, height] in inches")
+    if sorted(ids)!=ids or set(ids)!=set(range(1,len(stages)+1)):
+        raise ValueError("Give each stage pictures in reading order")
+    if any(ids.count(k)>1 and 'box' not in im for k,im in zip(ids,images)):
+        raise ValueError("Position all pieces of a composite picture explicitly")
+    return stages, branches, weights, ids
+
+
+def study_flow(t,p):
+    """A separate observation, a pictorial path and parallel comparisons."""
+    f = p['flow']
+    stages, branches, weights, ids = flow_spec(p)
+    n = len(stages)
+    prefix='flow.'
+    def label(key, text, x, y, w, h, pt, bold=False, left=False):
+        for size in (pt,pt-1,pt-2):
+            rows=lines(t,text,w,size,bold)
+            if len(rows)*size*1.34 <= h*72+1 and all(measure(t,r,size,bold)<=w*72 for r in rows):
+                return t.text(prefix+key,text,x,y,w,h,size,bold=bold,align='left' if left else 'center',center=True)
+        raise ValueError(f'Page {t.no}: shorten {key} or separate the study phases')
+    def wire(key,x,y,x2,y2,arrow=False,main=False):
+        if x2<x or y2<y:
+            raise ValueError("Keep flow pictures separate and ordered")
+        c=t.slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT,*t.rect(x,y,x2,y2))
+        c.name='jc.'+prefix+key
+        c.line.color.rgb=RGBColor.from_string('656F75' if main else '87949C')
+        c.line.width=Pt((2 if main else 1.35)*t.scale)
+        c.shadow.inherit=False
+        if arrow:
+            end=OxmlElement('a:tailEnd')
+            end.set('type','triangle')
+            c._element.spPr.get_or_add_ln().append(end)
+    if 'context' in f:
+        bg=t.slide.shapes.add_shape(MSO_SHAPE.RECTANGLE,*t.rect(.35,.92,12.62,.65))
+        bg.name='jc.flow.band'
+        bg.fill.solid()
+        bg.fill.fore_color.rgb=RGBColor.from_string('F0F2F3')
+        bg.line.fill.background()
+        bg.shadow.inherit=False
+        for effect in bg._element.xpath('./p:style/a:effectRef'):
+            effect.set('idx','0')
+        topic,obs=f['context']
+        label('label',topic,.39,.94,1.56,.60,16,True)
+        wire('divider',2.00,1.05,2.00,1.44)
+        label('context',obs,2.20,.94,10.54,.60,15.4,left=True)
+    top=1.68 if 'context' in f else .92
+    stride=12.8/n
+    extents=[]
+    for i,(title,detail) in enumerate(stages):
+        x=.267+i*stride
+        parts=[]
+        for j,(k,im) in enumerate(zip(ids,p['images'])):
+            if k!=i+1:
+                continue
+            box=im.get('box',[x+.46,top,stride-.92,3.54-top])
+            l,u,w,h=box
+            if l<x or l+w>x+stride or u<top-.03 or u+h>3.57:
+                raise ValueError('Keep each image above its own stage caption')
+            shape=t.picture(im,*box)
+            shape.name=f'jc.flow.image{j}'
+            parts.append(shape)
+        if len(parts)>1:
+            group=t.slide.shapes.add_group_shape(parts)
+            group.name=f'jc.flow.cluster{i}'
+        left=min(q.left for q in parts)/t.sx
+        right=max(q.left+q.width for q in parts)/t.sx
+        cx=(left+right)/2
+        extents.append((left,right,cx))
+    # Captions follow the artwork, even when a composite is off-centre.
+    for i,((title,detail),(left,right,cx)) in enumerate(zip(stages,extents)):
+        before = cx-extents[i-1][2] if i else 2*cx-.22
+        after = extents[i+1][2]-cx if i+1<n else 2*(40/3-cx)-.22
+        width=min(before,after)-.10
+        label('head'+str(i),title,cx-width/2,3.61,width,.40,16.4,True)
+        label('detail'+str(i),detail,cx-width/2,4.02,width,.38,14.4)
+        if i:
+            y=(top+3.54)/2
+            wire('next'+str(i-1),extents[i-1][1]+.12,y,left-.12,y,True,True)
+    start=extents[-1][2]
+    widths=[12.95*w/sum(weights) for w in weights]
+    centers=[.19+sum(widths[:i])+w/2 for i,w in enumerate(widths)]
+    wire('stem',start,4.47,start,4.74)
+    wire('fork',min(start,centers[0]),4.74,max(start,centers[-1]),4.74)
+    for i,(cx,w,(title,model,body)) in enumerate(zip(centers,widths,branches)):
+        wire('edge'+str(i),cx,4.74,cx,5.02,True)
+        left=cx-w/2+.12
+        label('branch'+str(i),title,left,5.10,w-.24,.48,18.8,True)
+        label('model'+str(i),model,left,5.63,w-.24,.42,14.8,True)
+        label('body'+str(i),body,left,6.08,w-.24,.94,14.6)
+
+
 def study(t,p):
     """Compose a native step diagram or scale an original design diagram."""
+    if 'flow' in p:
+        return study_flow(t,p)
     if 'route' in p:
         return study_route(t,p)
     if p.get('images'):
@@ -468,7 +612,7 @@ def check_evidence(plan):
         if 'refs' in p and (not isinstance(p['refs'],list) or set(p['refs']) !=
                 {r['ref'] for r in records if i in r.get('pages',[])}):
             raise ValueError(f'Page {i} refs and evidence.pages disagree')
-        if p.get('layout') not in ('result','support'):
+        if p.get('layout') not in ('result','support') and 'flow' not in p:
             continue
         confirmed=[r for r in records if i in r.get('pages',[]) and r['status']=='verified']
         if not confirmed:
